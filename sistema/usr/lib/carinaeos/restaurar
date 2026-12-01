@@ -35,6 +35,14 @@ ler_copia() {   # cat das partes -> gpg -> descomprimir (a senha no descritor 3)
         | if [ "$comp" = gzip ]; then gzip -dc; else zstd -dcq; fi
 }
 
+senha_certa() {   # basta o começo da cópia: com a senha errada o gpg recusa logo
+    # (lê-se só o começo de propósito: o corte faz o tar e o gpg queixarem-se, por isso não se olha ao estado
+    # dos comandos, só à lista do que lá está)
+    local lista
+    lista=$(ler_copia "$1" 3<<<"$2" 2>/dev/null | head -c 65536 | tar -t --ignore-zeros 2>/dev/null)
+    grep -q 'carinaeos-restauro.json' <<<"$lista"
+}
+
 case "$1" in
 procurar)
     mkdir -p "$M/m"
@@ -85,7 +93,7 @@ senha)
     IFS= read -r senha || senha=""
     mkdir -p "$M"
     # basta o começo: com a senha errada o gpg recusa logo
-    if ler_copia "$c" 3<<<"$senha" | head -c 65536 | tar -t --ignore-zeros 2>/dev/null | grep -q 'carinaeos-restauro.json'; then
+    if senha_certa "$c" "$senha"; then
         echo "@feito"
     else
         grep -qi 'bad session key\|decryption failed\|bad passphrase' "$M/gpg.err" && erro "A senha não está certa."
@@ -113,8 +121,7 @@ restaurar)
     [ "$tam" -gt $(( sistema + sistema / 5 + 2 * 1024 * 1024 * 1024 )) ] || erro "O disco é pequeno demais para esta cópia."
 
     passo "A confirmar a senha…"
-    ler_copia "$c" 3<<<"$senha" | head -c 65536 | tar -t --ignore-zeros 2>/dev/null | grep -q 'carinaeos-restauro.json' \
-        || erro "A senha não está certa."
+    senha_certa "$c" "$senha" || erro "A senha não está certa."
 
     passo "A preparar o disco ${disco#/dev/}…"
     umount -R "$ALVO" 2>/dev/null
