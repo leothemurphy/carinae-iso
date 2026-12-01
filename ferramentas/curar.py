@@ -28,7 +28,7 @@ ENTRA = [r'^usr/local/bin/(carinae|carinaeos|startcarinae|gravidade|aurora|eta)'
          r'^usr/lib/udev/rules\.d/60-carinaeos',
          r'^usr/share/carinaeos/',
          r'^usr/share/applications/carinae',
-         r'^usr/share/icons/(WhiteSur|WhiteSur-dark|WhiteSur-light|CarinaeOS|vendor|default|breeze|breeze-dark)/',
+         r'^usr/share/icons/(WhiteSur|WhiteSur-dark|WhiteSur-light|CarinaeOS|default|breeze|breeze-dark)/',
          r'^usr/share/icons/hicolor/.*carinae',
          r'^usr/share/themes/WhiteSur',
          r'^usr/share/wallpapers/CarinaeOS-',

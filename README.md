@@ -2,6 +2,15 @@
 
 A ISO do **CarinaeOS** — Debian 13 com o ambiente do CarinaeOS, **igual ao PC de referência**.
 
+## Como é
+
+| | |
+|---|---|
+| ![Área de trabalho](capturas/area.jpg) | ![Lançador](capturas/faixa.jpg) |
+| ![Menu do lótus](capturas/menu.jpg) | ![Dock e leitor de música](capturas/musica.jpg) |
+
+*Capturas do ambiente atual (30/11/2026), as mesmas do site carinae-os.pt.*
+
 ## Como funciona
 
 | Pasta | O que é |

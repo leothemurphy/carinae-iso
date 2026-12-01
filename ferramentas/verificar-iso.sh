@@ -49,8 +49,11 @@ head -60 "$T/dif"
 echo "== 2) pacotes"
 lista=$(grep -v '^#' "$A/config/package-lists/carinaeos.list.chroot" | tr -s ' \t' '\n' | grep .)
 sem=""
+# os pacotes instalados (nome exato; um "+" no nome, como libstdc++6, não confunde a procura)
+awk 'BEGIN{RS=""} /\nStatus: install ok installed/ {for (i=1;i<=NF;i++) if ($i=="Package:") {print $(i+1); break}}' \
+  "$R/var/lib/dpkg/status" | sort -u > "$T/instalados"
 for p in $lista libwlroots-0.19; do
-  awk -v p="$p" 'BEGIN{RS=""} $0 ~ "(^|\n)Package: "p"\n" && /Status: install ok installed/ {f=1} END{exit !f}' "$R/var/lib/dpkg/status" || sem="$sem $p"
+  grep -qxF "$p" "$T/instalados" || sem="$sem $p"
 done
 if [ -n "$sem" ]; then echo "  NÃO INSTALADOS:$sem"; erros=1; else echo "  todos os $(echo $lista | wc -w) pacotes da lista + wlroots 0.19: instalados"; fi
 

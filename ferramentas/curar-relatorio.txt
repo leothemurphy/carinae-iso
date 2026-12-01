@@ -1,6 +1,6 @@
-ENTRARAM (45805)
+ENTRARAM (45793)
 
-FICARAM DE FORA (3699)
+FICARAM DE FORA (3711)
 etc/X11/Xwrapper.config
 etc/X11/xorg.conf.d/00-keyboard.conf
 etc/apparmor.d/claude-desktop
@@ -3410,6 +3410,18 @@ usr/share/fonts/X11/misc/fonts.dir
 usr/share/gnome-shell/search-providers/com.anthropic.Claude.search-provider.ini
 usr/share/gnome/applications/vim.desktop
 usr/share/icons/hicolor/scalable/apps/carinaeos-arquivos.svg.antes-carinae-20261127-102451
+usr/share/icons/vendor/128x128/emblems/emblem-vendor-symbolic.png
+usr/share/icons/vendor/128x128/emblems/emblem-vendor-white.png
+usr/share/icons/vendor/128x128/emblems/emblem-vendor.png
+usr/share/icons/vendor/256x256/emblems/emblem-vendor-symbolic.png
+usr/share/icons/vendor/256x256/emblems/emblem-vendor-white.png
+usr/share/icons/vendor/256x256/emblems/emblem-vendor.png
+usr/share/icons/vendor/64x64/emblems/emblem-vendor-symbolic.png
+usr/share/icons/vendor/64x64/emblems/emblem-vendor-white.png
+usr/share/icons/vendor/64x64/emblems/emblem-vendor.png
+usr/share/icons/vendor/scalable/emblems/emblem-vendor-symbolic.svg
+usr/share/icons/vendor/scalable/emblems/emblem-vendor-white.svg
+usr/share/icons/vendor/scalable/emblems/emblem-vendor.svg
 usr/share/info/lzip-compressor.info.gz
 usr/share/info/lzip-decompressor.info.gz
 usr/share/info/lzip.info.gz
