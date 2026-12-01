@@ -1,13 +1,14 @@
 # CarinaeOS - gera a ISO nos servidores do GitHub e publica-a como "release", em partes de 1,9 GB
 # (o GitHub não aceita ficheiros maiores do que 2 GB).
-# Para lançar: mudar o ficheiro VERSAO (fica publicada essa versão), ou Actions › ISO › Run workflow (teste).
+# Monta-se sozinha a cada mudança no que entra na ISO (publica a versão que está em VERSAO, substituindo-a),
+# ou em Actions › ISO › Run workflow (teste).
 name: ISO
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['VERSAO']
+    paths: ['VERSAO', 'construir.sh', 'config/**', 'ao-vivo/**', 'sistema/**', 'arte/**', 'auto/**']
 
 permissions:
   contents: write
@@ -54,6 +55,7 @@ jobs:
           N=CarinaeOS-$V-amd64.iso
           TAG=v$V
           [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && TAG=$TAG-teste-$GITHUB_RUN_NUMBER
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true     # a mesma versão, montada de novo
           gh release create "$TAG" --title "CarinaeOS $V$([ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && echo " (teste $GITHUB_RUN_NUMBER)")" \
             --prerelease --notes-file notas-da-versao.md $N.parte* $N.sha256
 

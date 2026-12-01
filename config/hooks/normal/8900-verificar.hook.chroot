@@ -20,11 +20,16 @@ python3 - <<'EOT'
 import ast, os, sys, importlib.util
 pastas = ['/usr/local/share/carinaeos', '/usr/local/share/carinaeos-wl', '/usr/share/carinaeos', '/usr/lib/carinaeos',
           '/usr/local/bin', '/usr/bin']
+# em /usr/bin só os programas do CarinaeOS (os outros são do Debian e não são connosco)
+def nosso(p):
+    return not p.startswith('/usr/bin/') or os.path.basename(p).startswith('carinae')
 locais, usados = set(), {}
 for raiz in pastas:
     for d, _, fs in os.walk(raiz):
         for n in fs:
             p = os.path.join(d, n)
+            if not nosso(p):
+                continue
             if n.endswith('.py'):
                 locais.add(n[:-3])
             try:
