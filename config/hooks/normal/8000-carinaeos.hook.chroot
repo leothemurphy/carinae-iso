@@ -133,5 +133,3 @@ ldconfig
 # marca do fim da construção: o lançador mostra como "novos" os programas mais recentes do que isto
 mkdir -p /usr/lib/carinaeos && touch /usr/lib/carinaeos/.base
 echo "CarinaeOS: acertos feitos"
-# (diagnóstico) atalhos do PC que escondem apps de outros ambientes
-ls -la /usr/local/share/applications/org.gnome.Nautilus.desktop || echo "AVISO: o atalho do Nautilus não está cá"

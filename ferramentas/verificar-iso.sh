@@ -26,7 +26,9 @@ erros=0
 
 echo "== 1) ficheiros do PC de referência"
 # o que a ISO muda de propósito (a versão, e o que o 8000-carinaeos.hook muda com motivo)
-MUDAM='^(etc/issue|etc/issue\.net|etc/lsb-release|usr/share/images/desktop-base/|usr/share/desktop-base/)'
+# org.gnome.Nautilus.desktop: o PC esconde o Nautilus, que a ISO nem tem; o limpar-fantasmas do CarinaeOS tira
+# os atalhos de programas que não existem (como deve ser)
+MUDAM='^(etc/issue|etc/issue\.net|etc/lsb-release|usr/share/images/desktop-base/|usr/share/desktop-base/|usr/local/share/applications/org\.gnome\.Nautilus\.desktop)'
 iguais=0; dif=0; faltam=0; > "$T/dif"
 cd "$A/sistema"
 while IFS= read -r -d '' f; do
