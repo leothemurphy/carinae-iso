@@ -3,10 +3,12 @@
 # a partir da sessão ao vivo (ISO). Corre como root (pkexec, pelo app "Restaurar uma cópia").
 #   restaurar procurar                 procura as cópias (.carinae.json) em todos os discos e pens
 #   restaurar discos                   os discos onde se pode restaurar (não o da ISO)
-#   restaurar senha COPIA              confirma a senha (lida da 1.ª linha da entrada) sem restaurar nada
-#   restaurar restaurar COPIA DISCO    APAGA o DISCO todo, restaura a cópia lá e põe-no a arrancar
-#                                      (a senha na 1.ª linha da entrada; a 2.ª tem de ser "APAGAR DISCO")
-# COPIA é o caminho do .carinae (as partes .carinae.000, .001… juntam-se sozinhas).
+#   restaurar senha COPIA [COMPRESSAO]                 confirma a senha (lida da 1.ª linha da entrada)
+#   restaurar restaurar COPIA DISCO [COMPRESSAO BYTES] APAGA o DISCO todo, restaura a cópia lá e põe-no a
+#                                      arrancar (a senha na 1.ª linha da entrada; a 2.ª tem de ser "APAGAR DISCO")
+# COPIA é o caminho do .carinae (as partes .carinae.000, .001… juntam-se sozinhas), ou "-": a cópia vem pela
+# entrada, a seguir às linhas da senha (assim o app lê-a com o utilizador, que chega aos discos na rede);
+# nesse caso COMPRESSAO (zstd/gzip) e BYTES (o tamanho do sistema, do .json) vêm nos argumentos.
 # As linhas "@passo texto", "@erro texto", "@feito" e "@json {...}" são para o app.
 # Formato da cópia: /usr/share/doc/carinaeos/restauro-LEIA-ME.txt
 set -o pipefail
@@ -27,11 +29,11 @@ partes_de() {   # as partes de uma cópia, por ordem (uma só, ou .000 .001 …)
     if [ -f "$1" ]; then echo "$1"; else ls -1 "$1".[0-9][0-9][0-9] 2>/dev/null; fi
 }
 
-ler_copia() {   # cat das partes -> gpg -> descomprimir (a senha no descritor 3)
-    local c=$1 comp
-    comp=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("compressao","zstd"))' "$c.json" 2>/dev/null)
+ler_copia() {   # cat das partes (ou a entrada) -> gpg -> descomprimir (a senha no descritor 3)
+    local c=$1 comp=${COMP:-}
+    [ -n "$comp" ] || comp=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("compressao","zstd"))' "$c.json" 2>/dev/null)
     # shellcheck disable=SC2046
-    cat $(partes_de "$c") | gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 -d 2>"$M/gpg.err" \
+    { if [ "$c" = - ]; then cat; else cat $(partes_de "$c"); fi; } | gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 -d 2>"$M/gpg.err" \
         | if [ "$comp" = gzip ]; then gzip -dc; else zstd -dcq; fi
 }
 
@@ -93,8 +95,8 @@ for d in json.load(sys.stdin).get("blockdevices", []):
     echo "@feito" ;;
 
 senha)
-    c=$2
-    [ -f "$c.json" ] || erro "Esta cópia não existe (o disco foi desligado?)."
+    c=$2; COMP=${3:-}
+    [ "$c" = - ] || [ -f "$c.json" ] || erro "Esta cópia não existe (o disco foi desligado?)."
     IFS= read -r senha || senha=""
     mkdir -p "$M"
     # basta o começo: com a senha errada o gpg recusa logo
@@ -106,8 +108,8 @@ senha)
     fi ;;
 
 restaurar)
-    c=$2 disco=/dev/${3#/dev/}
-    [ -f "$c.json" ] || erro "Esta cópia não existe (o disco foi desligado?)."
+    c=$2 disco=/dev/${3#/dev/} COMP=${4:-}
+    [ "$c" = - ] || [ -f "$c.json" ] || erro "Esta cópia não existe (o disco foi desligado?)."
     tipo=$(lsblk -dno TYPE "$disco" 2>/dev/null)
     # (um disco virtual "loop" só no teste automático)
     [ -b "$disco" ] && { [ "$tipo" = disk ] || { [ "$tipo" = loop ] && [ "${CARINAEOS_RESTAURAR_TESTE:-}" = 1 ]; }; } || erro "O disco $disco não existe."
@@ -116,17 +118,20 @@ restaurar)
     IFS= read -r confirmacao || confirmacao=""
     [ "$confirmacao" = "APAGAR DISCO" ] || erro "Falta a confirmação para apagar o disco."
     # a cópia não pode estar no disco que vai ser apagado
-    for p in $(partes_de "$c"); do
+    [ "$c" = - ] || for p in $(partes_de "$c"); do
         src=$(findmnt -no SOURCE -T "$p")
         [ "$(lsblk -no PKNAME "$src" 2>/dev/null)" = "${disco#/dev/}" ] && erro "A cópia está no disco que ia ser apagado. Escolha outro disco."
     done
     mkdir -p "$M"
-    sistema=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("sistema_bytes",0))' "$c.json")
+    if [ "$c" = - ]; then sistema=${5:-0}
+    else sistema=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("sistema_bytes",0))' "$c.json"); fi
     tam=$(lsblk -bdno SIZE "$disco")
     [ "$tam" -gt $(( sistema + sistema / 5 + 2 * 1024 * 1024 * 1024 )) ] || erro "O disco é pequeno demais para esta cópia."
 
-    passo "A confirmar a senha…"
-    senha_certa "$c" "$senha" || erro "A senha não está certa."
+    if [ "$c" != - ]; then
+        passo "A confirmar a senha…"
+        senha_certa "$c" "$senha" || erro "A senha não está certa."
+    fi
 
     passo "A preparar o disco ${disco#/dev/}…"
     umount -R "$ALVO" 2>/dev/null
@@ -155,7 +160,8 @@ EOF
     if [ $UEFI = 1 ]; then mkdir -p "$ALVO/boot/efi"; mount "$p1" "$ALVO/boot/efi" || erro "Não consegui montar a partição EFI."; fi
 
     passo "A restaurar o sistema… (pode demorar bastante)"
-    total=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("sistema_bytes",0)+sum(p.get("bytes",0) for p in d.get("pessoais",[])))' "$c.json")
+    if [ "$c" = - ]; then total=$sistema
+    else total=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("sistema_bytes",0)+sum(p.get("bytes",0) for p in d.get("pessoais",[])))' "$c.json"); fi
     ( while sleep 5; do
           usado=$(df -PB1 "$ALVO" | awk 'NR==2 {print $3}')
           [ "$total" -gt 0 ] && pct=$(( usado * 100 / total )) && [ $pct -gt 99 ] && pct=99

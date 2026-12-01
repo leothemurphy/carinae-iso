@@ -4,7 +4,10 @@
 O trabalho é do /usr/lib/carinaeos/restaurar (como root, pelo pkexec)."""
 import json
 import os
+import shlex
 import sys
+import tempfile
+import urllib.parse
 
 from PySide6.QtCore import Property, QObject, QProcess, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QIcon
@@ -32,12 +35,22 @@ class Restaurar(QObject):
         self._proc = None
         self._copia = None
 
-    def _correr(self, args, entrada, fim):
+    def _correr(self, args, entrada, fim, fluxo=None):
+        """fluxo: as partes de uma cópia escolhida à mão; são lidas por este utilizador (que chega aos
+        discos na rede) e passadas ao restaurar pela entrada, a seguir às linhas da senha."""
         self._erro = ''
         p = QProcess(self)
         cmd = [FERRAMENTA] + args
         if os.geteuid() != 0:
             cmd = ['pkexec'] + cmd
+        if fluxo:
+            import PySide6.QtCore as QC
+            e = QC.QProcessEnvironment.systemEnvironment()
+            e.insert('CARINAEOS_LINHAS', entrada or '')
+            p.setProcessEnvironment(e)
+            cmd = ['bash', '-c', '{ printf "%s" "$CARINAEOS_LINHAS"; cat ' + ' '.join(shlex.quote(x) for x in fluxo)
+                   + '; } | ' + ' '.join(shlex.quote(x) for x in cmd)]
+            entrada = None
         linhas = []
 
         def ler():
@@ -104,6 +117,63 @@ class Restaurar(QObject):
             self._estado = 'escolher'
         self._correr(['procurar'], None, fim)
 
+    @Slot()
+    def escolherFicheiro(self):
+        """Abre o Documentos para indicar onde está a cópia (um disco, uma pen ou um disco na rede)."""
+        fd, resposta = tempfile.mkstemp(prefix='restaurar-', suffix='.json')
+        os.close(fd)
+        os.unlink(resposta)
+        pedido = dict(modo='abrir', titulo='Onde está a cópia do CarinaeOS?', botao='Escolher', multiplos=False,
+                      pastas=False, filtros=[['Cópias do CarinaeOS', [[0, '*.carinae'], [0, '*.carinae.000']]],
+                                             ['Todos os ficheiros', [[0, '*']]]],
+                      filtro=0, pasta='', nome='', ficheiros=[], resposta=resposta)
+        p = QProcess(self)
+        import PySide6.QtCore as QC
+        e = QC.QProcessEnvironment.systemEnvironment()
+        e.insert('CARINAEOS_ESCOLHER', json.dumps(pedido))
+        p.setProcessEnvironment(e)
+
+        def fim(*_):
+            try:
+                uris = json.load(open(resposta)).get('uris', [])
+                os.unlink(resposta)
+            except (OSError, ValueError):
+                return
+            if uris:
+                self._usar_ficheiro(urllib.parse.unquote(uris[0][7:]) if uris[0].startswith('file://') else uris[0])
+        p.finished.connect(fim)
+        p.start(sys.executable, ['/usr/local/share/carinaeos/arquivos/arquivos.py'])
+        self._escolha = p
+
+    def _usar_ficheiro(self, caminho):
+        base = caminho[:-4] if caminho.endswith('.000') else caminho
+        if base.endswith('.json'):
+            base = base[:-5]
+        if base.endswith('.sha256'):
+            base = base[:-7]
+        try:
+            d = json.load(open(base + '.json'))
+        except (OSError, ValueError):
+            self._erro = 'Ao lado da cópia tem de estar o ficheiro %s.json (é feito junto com ela).' % os.path.basename(base)
+            self.mudou.emit()
+            return
+        partes = [base] if os.path.isfile(base) else sorted(
+            os.path.join(os.path.dirname(base), n) for n in os.listdir(os.path.dirname(base) or '.')
+            if n.startswith(os.path.basename(base) + '.') and n[len(os.path.basename(base)) + 1:].isdigit())
+        if not partes:
+            self._erro = 'Não encontrei a cópia ao lado de %s.json.' % os.path.basename(base)
+            self.mudou.emit()
+            return
+        d.update(copia=base, partes=partes, dispositivo=os.path.dirname(base),
+                 tamanho_copia=sum(os.path.getsize(x) for x in partes))
+        d['tamanhoTexto'] = legivel(d['tamanho_copia'])
+        d['sistemaTexto'] = legivel(d.get('sistema_bytes', 0))
+        pt = d.get('ponto', '')
+        d['data'] = ('%s/%s/%s às %s:%s' % (pt[8:10], pt[5:7], pt[0:4], pt[11:13], pt[14:16])) if len(pt) >= 16 else pt
+        self._copia = d
+        self._estado, self._erro = 'senha', ''
+        self.mudou.emit()
+
     @Slot(int)
     def escolher(self, i):
         self._copia = self._copias[i]
@@ -120,7 +190,11 @@ class Restaurar(QObject):
             if ok:
                 self._estado = 'disco'
                 self._listar_discos()
-        self._correr(['senha', self._copia['copia']], senha + '\n', fim)
+        c = self._copia
+        if c.get('partes'):
+            self._correr(['senha', '-', c.get('compressao', 'zstd')], senha + '\n', fim, c['partes'])
+        else:
+            self._correr(['senha', c['copia']], senha + '\n', fim)
 
     def _listar_discos(self):
         def fim(ok, linhas):
@@ -139,7 +213,13 @@ class Restaurar(QObject):
         def fim(ok, _l):
             self._estado = 'feito' if ok else 'disco'
             self._senha = '' if ok else self._senha
-        self._correr(['restaurar', self._copia['copia'], disco], self._senha + '\nAPAGAR DISCO\n', fim)
+        c = self._copia
+        if c.get('partes'):
+            total = c.get('sistema_bytes', 0) + sum(x.get('bytes', 0) for x in c.get('pessoais', []))
+            self._correr(['restaurar', '-', disco, c.get('compressao', 'zstd'), str(total)],
+                         self._senha + '\nAPAGAR DISCO\n', fim, c['partes'])
+        else:
+            self._correr(['restaurar', c['copia'], disco], self._senha + '\nAPAGAR DISCO\n', fim)
 
     @Slot()
     def voltar(self):

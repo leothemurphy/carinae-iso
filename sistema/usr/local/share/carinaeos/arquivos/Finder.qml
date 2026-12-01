@@ -21,6 +21,7 @@ ApplicationWindow {
     title: modoEscolher ? (arquivos.escolher.titulo || (modoEscolher === "abrir" ? "Abrir" : "Salvar")) : arquivos.titulo
 
     readonly property bool maximizada: visibility === Window.Maximized || visibility === Window.FullScreen
+    onActiveChanged: if (active) arquivos.verificarPasta()
 
     // ---- cores (aspeto Finder, claro e escuro) --------------------------------------------------
     QtObject {

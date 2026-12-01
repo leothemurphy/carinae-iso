@@ -62,6 +62,16 @@ ok "o fstab antigo ficou guardado" 'grep -q antigo-1234 $T/v/etc/fstab.antes-res
 ok "o Timeshift aponta para o disco novo" 'grep -q "$(blkid -s UUID -o value $RAIZ)" $T/v/etc/timeshift/timeshift.json'
 ok "os ficheiros da cópia não ficam na raiz" '[ ! -e $T/v/carinaeos-restauro.json ]'
 ok "pediu o GRUB (este sistema de mentira não o tem: erro esperado)" 'grep -q "GRUB\|BIOS" $T/r.txt'
+umount $T/v
+echo "== a cópia pela entrada (como a de um disco na rede, lida pelo app com o utilizador)"
+ok "senha errada pela entrada é recusada" '! { echo errada; cat "$COPIA"; } | $R senha - zstd | grep -q "@feito"'
+ok "senha certa pela entrada" '{ echo segredo123; cat "$COPIA"; } | $R senha - zstd | grep -q "@feito"'
+{ printf "segredo123\nAPAGAR DISCO\n"; cat "$COPIA"; } | $R restaurar - $DEST zstd 2200000 > $T/r2.txt
+grep -v "^@passo A restaurar o sistema…" $T/r2.txt | head -12
+RAIZ=$(lsblk -lnpo NAME $DEST | tail -1)
+mount $RAIZ $T/v
+ok "pela entrada: o sistema voltou" 'grep -q "CarinaeOS de teste" $T/v/etc/issue'
+ok "pela entrada: as pastas pessoais voltaram" 'grep -q olá $T/v/home/leo/nota.txt'
 umount $T/v; losetup -d $PEN $DEST
 echo "FALHAS: $falhas"
 exit $falhas

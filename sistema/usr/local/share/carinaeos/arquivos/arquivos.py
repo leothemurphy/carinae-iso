@@ -1115,7 +1115,24 @@ class Arquivos(QObject):
         self.mudou.emit()
 
     # ---- a pasta aberta atualiza-se sozinha ---------------------------------------------------------
+    @Slot()
+    def verificarPasta(self):
+        """A janela voltou a ficar ativa: se a pasta mudou entretanto (e a vigia não deu por isso), relê-a."""
+        c = self._caminho
+        if c.startswith('carinae:') or e_rede(c):
+            return
+        try:
+            m = os.stat(c).st_mtime_ns
+        except OSError:
+            return
+        if m != getattr(self, '_mtime_listado', None):
+            self._recarregarSozinho()
+
     def _vigiar(self, itens):
+        try:
+            self._mtime_listado = os.stat(self._caminho).st_mtime_ns if not self._caminho.startswith('carinae:') else None
+        except OSError:
+            self._mtime_listado = None
         antigos = self._vigia.directories() + self._vigia.files()
         if antigos:
             self._vigia.removePaths(antigos)

@@ -58,7 +58,7 @@ ApplicationWindow {
                 Text {
                     color: c.texto2
                     text: ({ procurar: "A procurar as cópias guardadas nos discos e pens…",
-                             escolher: "Escolha a cópia que quer pôr de volta neste computador.",
+                             escolher: "Escolha a cópia que quer pôr de volta, ou indique onde ela está (também num disco na rede).",
                              senha: "Escreva a senha que usou ao guardar a cópia.",
                              disco: "Escolha o disco onde o sistema vai ficar.",
                              aplicar: "A restaurar. Não desligue o computador.",
@@ -84,7 +84,7 @@ ApplicationWindow {
                 anchors.centerIn: parent; width: parent.width - 40
                 visible: restaurar.estado === "escolher" && restaurar.copias.length === 0
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: c.texto2
-                text: "Não encontrei nenhuma cópia.\n\nLigue o disco ou a pen onde guardou a cópia (o ficheiro CarinaeOS-restauro-….carinae) e carregue em «Procurar outra vez»."
+                text: "Não encontrei nenhuma cópia nos discos e pens deste computador.\n\nSe a cópia está num disco na rede (ou noutro sítio), carregue em «Escolher o ficheiro…» e indique onde está o ficheiro CarinaeOS-restauro-….carinae (na Rede do Documentos)."
             }
             ListView {
                 anchors.fill: parent
@@ -200,6 +200,7 @@ ApplicationWindow {
             spacing: 10
             Botao { texto: "Voltar"; visible: restaurar.estado === "senha" || restaurar.estado === "disco"; onClicado: restaurar.voltar() }
             Botao { texto: "Procurar outra vez"; visible: restaurar.estado === "escolher"; onClicado: restaurar.procurar() }
+            Botao { texto: "Escolher o ficheiro…"; visible: restaurar.estado === "escolher"; onClicado: restaurar.escolherFicheiro() }
             Item { Layout.fillWidth: true }
             Botao { texto: "Continuar"; destaque: true; visible: restaurar.estado === "senha"; ativo: campoSenha.text.length > 0
                     onClicado: restaurar.confirmarSenha(campoSenha.text) }
