@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['VERSAO', 'construir.sh', 'config/**', 'ao-vivo/**', 'sistema/**', 'arte/**', 'auto/**']
+    paths: ['VERSAO', 'construir.sh', 'config/**', 'ao-vivo/**', 'sistema/**', 'arte/**', 'auto/**', 'ferramentas/verificar-iso.sh', '.github/workflows/iso.yml']
 
 permissions:
   contents: write
@@ -31,6 +31,16 @@ jobs:
             apt-get update &&
             DEBIAN_FRONTEND=noninteractive apt-get install -y live-build apt-utils ca-certificates python3 &&
             ./construir.sh'
+
+      - name: Verificar a ISO (igual ao PC de referência)
+        run: |
+          set -o pipefail
+          sudo rm -rf chroot binary .build cache
+          df -h / | tail -1
+          docker run --rm --privileged -v "$PWD:/build" -w /build debian:trixie bash -c '
+            apt-get update -q >/dev/null &&
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q xorriso squashfs-tools >/dev/null &&
+            ./ferramentas/verificar-iso.sh carinaeos-amd64.hybrid.iso' | tee verificacao.txt
 
       - name: Registo da construção (em caso de erro)
         if: failure()
@@ -57,7 +67,7 @@ jobs:
           [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && TAG=$TAG-teste-$GITHUB_RUN_NUMBER
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true     # a mesma versão, montada de novo
           gh release create "$TAG" --title "CarinaeOS $V$([ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && echo " (teste $GITHUB_RUN_NUMBER)")" \
-            --prerelease --notes-file notas-da-versao.md $N.parte* $N.sha256
+            --prerelease --notes-file notas-da-versao.md $N.parte* $N.sha256 verificacao.txt
 
       - name: Deixar só a versão atual
         if: github.event_name == 'push'
