@@ -3,7 +3,7 @@
 
 # ---- só a ISO ----
 live-boot live-config live-config-systemd user-setup sudo live-tools calamares calamares-settings-debian
-firefox-esr firefox-esr-l10n-pt-br breeze-cursor-theme
+breeze-cursor-theme
 
 # ---- a base gráfica (no PC vieram como dependências; aqui ficam explícitas) ----
 xserver-xorg xserver-xorg-input-all xserver-xorg-video-all x11-xkb-utils xinit xdg-desktop-portal

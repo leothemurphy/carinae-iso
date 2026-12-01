@@ -432,6 +432,7 @@ class Config(QObject):
                     e['leve'] = json.loads(cmd(['carinaeos-modo-leve', 'estado']) or '{}')
                 except ValueError:
                     e['leve'] = {}
+                e['pastas'] = cmd(['/usr/lib/carinaeos/pastas', 'qual']).strip() or 'cinza'
             if pagina == 'privacidade':
                 e['recentes'] = not os.path.exists(SEM_RECENTES)
             if pagina == 'dock':
@@ -822,6 +823,19 @@ class Config(QObject):
             self.ler('aparencia')
         self._fundo(lambda: subprocess.run(['carinaeos-modo-leve', 'ligar' if ligar else 'desligar'],
                                            capture_output=True, timeout=120), depois)
+
+    @Slot(str)
+    def definirPastas(self, cor):
+        """A cor das pastas em todo o sistema: "cinza" (as do CarinaeOS) ou "azuis" (as do WhiteSur)."""
+        self._aviso('Mudando as pastas…')
+
+        def depois(r):
+            self._aviso('Pastas %s ✓  (as janelas já abertas mudam quando forem abertas outra vez)'
+                        % ('cinza e roxo' if cor == 'cinza' else 'azuis'))
+            subprocess.Popen(['sh', '-c', '[ -n "$WAYLAND_DISPLAY" ] && exec aurora-wl --enviar recarregar || exec carinae-shell --enviar recarregar'],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            self.ler('aparencia')
+        self._fundo(lambda: subprocess.run(['pkexec', '/usr/lib/carinaeos/pastas', cor], capture_output=True, timeout=60), depois)
 
     @Slot(bool)
     def definirRecentes(self, mostrar):

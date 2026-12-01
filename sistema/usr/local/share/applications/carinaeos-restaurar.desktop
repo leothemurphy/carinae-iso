@@ -3,6 +3,6 @@ Type=Application
 Name=Restaurar uma cópia
 Comment=Pôr o computador como estava numa cópia guardada nas Atualizações (ficheiro .carinae)
 Exec=carinaeos-restaurar
-Icon=carinaeos
+Icon=carinaeos-restaurar
 Categories=System;
 Keywords=restaurar;cópia;backup;ponto de restauro;timeshift;

@@ -16,7 +16,7 @@ for d in $(grep -E -- '-dev$' $T/v/pacotes-manuais.txt); do grep -E "^${d%-dev}[
   echo "# ferramentas/pacotes.sh a partir da varredura), mais o que só a ISO precisa (sessão ao vivo e instalador)."
   echo; echo "# ---- só a ISO ----"
   echo "live-boot live-config live-config-systemd user-setup sudo live-tools calamares calamares-settings-debian"
-  echo "firefox-esr firefox-esr-l10n-pt-br breeze-cursor-theme"
+  echo "breeze-cursor-theme"
   echo; echo "# ---- a base gráfica (no PC vieram como dependências; aqui ficam explícitas) ----"
   echo "xserver-xorg xserver-xorg-input-all xserver-xorg-video-all x11-xkb-utils xinit xdg-desktop-portal"
   echo "xdg-desktop-portal-gtk xdg-utils xdg-user-dirs-gtk polkitd pkexec upower adwaita-icon-theme dconf-cli"

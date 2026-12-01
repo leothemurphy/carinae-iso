@@ -118,7 +118,7 @@ Window {
         Repeater {
             model: [
                 { nome: "Instalar o CarinaeOS", icone: "carinaeos", cmd: "command -v install-debian >/dev/null && exec install-debian || exec pkexec calamares" },
-                { nome: "Restaurar uma cópia", icone: "document-revert", cmd: "exec carinaeos-restaurar" }
+                { nome: "Restaurar uma cópia", icone: "carinaeos-restaurar", cmd: "exec carinaeos-restaurar" }
             ]
             delegate: Item {
                 required property var modelData

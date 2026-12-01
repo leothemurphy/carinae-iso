@@ -1499,6 +1499,7 @@ ApplicationWindow {
                 const m = ln.modelData;
                 if (r.button === Qt.RightButton) { menuNav.alvo = m; menuNav.popup(); return; }
                 if (r.button === Qt.MiddleButton && m.caminho) { janela.novoSeparador(m.caminho); return; }
+                if (m.acao === "novaEtiqueta") { novaEtiqueta.abrirNova(); return; }
                 if (m.cofre) arquivos.abrirCofre();
                 else if (m.rede && !m.ligado) arquivos.ligarRede(m.redeIndice);
                 else if (m.caminho) arquivos.entrar(m.caminho);
@@ -2546,7 +2547,7 @@ ApplicationWindow {
                                   onTriggered: if (arquivos.selecao.length === 1) arquivos.etiquetar(arquivos.selecao[0], index) }
         }
         SepW {}
-        ItemMenuW { text: "Nova etiqueta…"; onTriggered: novaEtiqueta.open() }
+        ItemMenuW { text: "Nova etiqueta…"; onTriggered: novaEtiqueta.abrirNova() }
         ItemMenuW { text: "Tirar as etiquetas"; enabled: arquivos.selecao.length === 1
                     onTriggered: arquivos.removerEtiquetasDoItem(arquivos.selecao[0]) }
     }
@@ -2675,7 +2676,7 @@ ApplicationWindow {
                                       text: modelData.nome; ico: "etiqueta"; onTriggered: arquivos.etiquetar(menuItem.indice, index) }
             }
             SepW {}
-            ItemMenuW { text: "Nova etiqueta…"; ico: "mais"; onTriggered: novaEtiqueta.open() }
+            ItemMenuW { text: "Nova etiqueta…"; ico: "mais"; onTriggered: novaEtiqueta.abrirNova() }
             ItemMenuW { text: "Tirar as etiquetas"; ico: "fechar"; onTriggered: arquivos.removerEtiquetasDoItem(menuItem.indice) }
         }
         ItemMenuW { text: menuItem.it && menuItem.it.trancado ? "Desbloquear" : "Bloquear com senha"; ico: "cadeado"; visible: arquivos.pagina === ""
@@ -2731,7 +2732,9 @@ ApplicationWindow {
         ItemMenuW { text: "Desligar"; ico: "desligar"; visible: !!menuNav.alvo.rede && !!menuNav.alvo.ligado; onTriggered: arquivos.desligarRede(menuNav.alvo.redeIndice) }
         ItemMenuW { text: "Remover esta localização"; ico: "eliminar"; visible: !!menuNav.alvo.rede; onTriggered: arquivos.removerRede(menuNav.alvo.redeIndice) }
         ItemMenuW { text: "Mapear unidade de rede"; ico: "rede"; visible: menuNav.alvo.grupo === "rede" && menuNav.alvo.nivel === 0; onTriggered: mapear.abrir("") }
-        ItemMenuW { text: "Remover etiqueta"; ico: "eliminar"; visible: !!menuNav.alvo.etiqueta; onTriggered: arquivos.removerEtiqueta(menuNav.alvo.etqIndice) }
+        ItemMenuW { text: "Mudar o nome ou a cor…"; ico: "renomear"; visible: !!menuNav.alvo.etiqueta; onTriggered: novaEtiqueta.abrirEditar(menuNav.alvo.etqIndice) }
+        ItemMenuW { text: "Apagar etiqueta"; ico: "eliminar"; visible: !!menuNav.alvo.etiqueta && !menuNav.alvo.padrao; onTriggered: arquivos.removerEtiqueta(menuNav.alvo.etqIndice) }
+        ItemMenuW { text: "Nova etiqueta…"; ico: "mais"; visible: !!menuNav.alvo.etiqueta; onTriggered: novaEtiqueta.abrirNova() }
         ItemMenuW { text: "Abrir no Terminal"; ico: "terminal"; enabled: !!menuNav.alvo.caminho && !menuNav.alvo.caminho.startsWith("carinae:")
                     onTriggered: arquivos.abrirTerminal(menuNav.alvo.caminho) }
     }
@@ -3109,27 +3112,48 @@ ApplicationWindow {
         }
     }
 
-    // nova etiqueta
+    // nova etiqueta, ou mudar o nome e a cor de uma (indice >= 0); as padrão não se apagam
     DialogoW {
         id: novaEtiqueta
-        width: 380
+        width: 420
+        property int indice: -1
         property string cor: Tema.c("#3498db")
-        onOpened: { campoEtq.text = ""; campoEtq.focar() }
+        readonly property var atual: indice >= 0 && indice < arquivos.etiquetas.length ? arquivos.etiquetas[indice] : null
+        function abrirNova() { indice = -1; cor = Tema.c("#3498db"); open(); campoEtq.text = ""; campoEtq.focar() }
+        function abrirEditar(i) {
+            indice = i;
+            const e = arquivos.etiquetas[i];
+            cor = e ? e.cor : Tema.c("#3498db");
+            open();
+            campoEtq.text = e ? e.nome : "";
+            campoEtq.focar();
+        }
+        function concluir() {
+            if (!campoEtq.text.trim()) return;
+            if (indice >= 0) arquivos.mudarEtiqueta(indice, campoEtq.text, cor, "");
+            else arquivos.criarEtiqueta(campoEtq.text, cor, "folder");
+            close();
+        }
         contentItem: ColumnLayout {
             spacing: 12
             Item { Layout.preferredHeight: 6 }
-            Text { Layout.leftMargin: 24; text: "Nova etiqueta"; color: t.texto; font.pixelSize: 20; font.weight: Font.DemiBold }
+            Text { Layout.leftMargin: 24; text: novaEtiqueta.indice >= 0 ? "Editar etiqueta" : "Nova etiqueta"; color: t.texto; font.pixelSize: 20; font.weight: Font.DemiBold }
+            Text { Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.fillWidth: true; wrapMode: Text.Wrap
+                   visible: !!novaEtiqueta.atual && novaEtiqueta.atual.padrao
+                   text: "É uma das 5 etiquetas padrão: pode mudar-lhe o nome e a cor, mas não se apaga."
+                   color: t.texto2; font.pixelSize: 12 }
             CampoW { id: campoEtq; Layout.leftMargin: 24; Layout.rightMargin: 24; dica: "Nome (ex.: Trabalho)"
-                     onAceite: { arquivos.criarEtiqueta(text, novaEtiqueta.cor, "folder"); novaEtiqueta.close() } }
-            Row {
-                Layout.leftMargin: 24; spacing: 8
+                     onAceite: novaEtiqueta.concluir() }
+            Flow {
+                Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.fillWidth: true; spacing: 8
                 Repeater {
-                    model: [Tema.c("#e74c3c"), Tema.c("#e67e22"), Tema.c("#f1c40f"), Tema.c("#2ecc71"), Tema.c("#3498db"), Tema.c("#9b59b6"), Tema.c("#95a5a6")]
+                    model: arquivos.coresEtiquetas
                     delegate: Rectangle {
                         required property string modelData
-                        width: 26; height: 26; radius: 13; color: modelData
-                        border.width: novaEtiqueta.cor === modelData ? 3 : 0; border.color: t.texto
-                        MouseArea { anchors.fill: parent; onClicked: novaEtiqueta.cor = modelData }
+                        width: 26; height: 26; radius: 13; color: Tema.c(modelData)
+                        border.width: novaEtiqueta.cor.toString().toLowerCase() === Tema.c(modelData).toString().toLowerCase() ? 3 : 0
+                        border.color: t.texto
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: novaEtiqueta.cor = modelData }
                     }
                 }
             }
@@ -3140,9 +3164,12 @@ ApplicationWindow {
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 24
                     spacing: 8
-                    BotaoW { Layout.fillWidth: true; texto: "Criar"; destaque: true; ativo: campoEtq.text.trim() !== ""
-                             onClicado: { arquivos.criarEtiqueta(campoEtq.text, novaEtiqueta.cor, "folder"); novaEtiqueta.close() } }
-                    BotaoW { Layout.fillWidth: true; texto: "Cancelar"; onClicado: novaEtiqueta.close() }
+                    BotaoW { texto: "Apagar"; visible: !!novaEtiqueta.atual && !novaEtiqueta.atual.padrao
+                             onClicado: { arquivos.removerEtiqueta(novaEtiqueta.indice); novaEtiqueta.close() } }
+                    Item { Layout.fillWidth: true }
+                    BotaoW { texto: novaEtiqueta.indice >= 0 ? "Guardar" : "Criar"; destaque: true; ativo: campoEtq.text.trim() !== ""
+                             onClicado: novaEtiqueta.concluir() }
+                    BotaoW { texto: "Cancelar"; onClicado: novaEtiqueta.close() }
                 }
             }
         }

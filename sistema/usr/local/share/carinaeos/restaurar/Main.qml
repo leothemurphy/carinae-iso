@@ -50,7 +50,7 @@ ApplicationWindow {
         // cabeçalho
         RowLayout {
             spacing: 14
-            Image { source: "file:///usr/share/icons/hicolor/scalable/apps/carinaeos.svg"; sourceSize: Qt.size(96, 96)
+            Image { source: "file:///usr/share/icons/hicolor/scalable/apps/carinaeos-restaurar.svg"; sourceSize: Qt.size(96, 96)
                     Layout.preferredWidth: 48; Layout.preferredHeight: 48 }
             ColumnLayout {
                 spacing: 2

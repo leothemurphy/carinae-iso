@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="f" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b3b43"/>
+      <stop offset="1" stop-color="#26262b"/>
+    </linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b08cff"/>
+      <stop offset="1" stop-color="#7c4dff"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#f)"/>
+  <!-- seta circular (voltar atrás) -->
+  <path d="M46.5 21.5 A17 17 0 1 0 49 32" fill="none" stroke="url(#g)" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M40.5 15.5 L47.5 21.8 L40 25.5" fill="none" stroke="url(#g)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- o lótus no meio -->
+  <g transform="translate(32 33.5) scale(0.42) translate(-32 -34)" fill="none" stroke="#c4b5fd" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 47 C24.5 39.5 24.5 24 32 13.5 C39.5 24 39.5 39.5 32 47 Z" fill="#a78bfa" fill-opacity="0.25"/>
+    <path d="M30.5 47 C21.5 45.5 15.5 36.5 16.5 24 C22.5 26.5 27 31.5 29 37.5"/>
+    <path d="M33.5 47 C42.5 45.5 48.5 36.5 47.5 24 C41.5 26.5 37 31.5 35 37.5"/>
+    <path d="M17 52.5 C25 55.5 39 55.5 47 52.5"/>
+  </g>
+</svg>

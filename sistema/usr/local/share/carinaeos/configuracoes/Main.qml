@@ -805,6 +805,38 @@ ApplicationWindow {
                 }
                 Grupo {
                     visible: janela.pagina === "aparencia"
+                    titulo: "Pastas"
+                    Row {
+                        padding: 14
+                        spacing: 16
+                        Repeater {
+                            // [cor, nome, imagem da pasta]
+                            model: [["cinza", "Cinza e roxo (CarinaeOS)", "file:///usr/share/carinaeos/pastas/folder.svg"],
+                                    ["azuis", "Azuis", "file:///usr/share/icons/WhiteSur/places/scalable/folder.svg.azul"]]
+                            delegate: Column {
+                                required property var modelData
+                                spacing: 8
+                                readonly property bool atual: (janela.e.pastas || "cinza") === modelData[0]
+                                Rectangle {
+                                    width: 150; height: 110; radius: 12
+                                    color: Tema.rgba(1, 1, 1, 0.04)
+                                    border.width: parent.atual ? 3 : 1
+                                    border.color: parent.atual ? janela.realce : janela.linha
+                                    Image {
+                                        anchors.centerIn: parent; width: 76; height: 76
+                                        sourceSize: Qt.size(152, 152)
+                                        source: modelData[0] === "cinza" ? modelData[2] : "file:///usr/share/carinaeos/pastas-azul.svg"
+                                    }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                onClicked: if (!parent.parent.atual) ajustes.definirPastas(modelData[0]) }
+                                }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData[1]; color: janela.texto; font.pixelSize: 13 }
+                            }
+                        }
+                    }
+                }
+                Grupo {
+                    visible: janela.pagina === "aparencia"
                     titulo: "Desempenho"
                     Linha {
                         titulo: "Modo leve"

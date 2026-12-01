@@ -1,0 +1,107 @@
+#!/usr/bin/python3
+"""CarinaeOS - a cor das pastas em todo o sistema (Configurações › Aparência › Pastas).
+   pastas qual      diz "cinza" (o modelo do Ubuntu em cinza-escuro e roxo, o do CarinaeOS) ou "azuis"
+   pastas cinza     as pastas do CarinaeOS (por omissão)
+   pastas azuis     as pastas azuis do tema WhiteSur
+As pastas do CarinaeOS estão em /usr/share/carinaeos/pastas; os temas de ícones (CarinaeOS, WhiteSur e
+WhiteSur-dark, em todos os tamanhos) ficam com atalhos para elas. As azuis originais do WhiteSur ficam
+guardadas em /usr/share/icons/.carinaeos-pastas-originais.tar (feito na primeira vez)."""
+import os
+import subprocess
+import sys
+import tarfile
+
+RAIZ = os.environ.get('CARINAEOS_RAIZ', '/')
+NOVAS = os.path.join(RAIZ, 'usr/share/carinaeos/pastas')
+ICONES = os.path.join(RAIZ, 'usr/share/icons')
+COPIA = os.path.join(ICONES, '.carinaeos-pastas-originais.tar')
+CARINAE = os.path.join(ICONES, 'CarinaeOS/scalable/places')
+
+
+def nomes():
+    return sorted(n for n in os.listdir(NOVAS) if n.endswith('.svg')) if os.path.isdir(NOVAS) else []
+
+
+def alvos_whitesur():
+    r = []
+    for tema in ('WhiteSur', 'WhiteSur-dark'):
+        base = os.path.join(ICONES, tema, 'places')
+        if not os.path.isdir(base) or os.path.islink(base):
+            continue
+        for tam in ('16', '22', '24', 'scalable'):
+            d = os.path.join(base, tam)
+            for n in nomes():
+                p = os.path.join(d, n)
+                if os.path.lexists(p):
+                    r.append(p)
+    return r
+
+
+def qual():
+    p = os.path.join(ICONES, 'WhiteSur/places/scalable/folder.svg')
+    c = os.path.join(CARINAE, 'folder.svg')
+    if (os.path.islink(p) and 'carinaeos/pastas' in os.readlink(p)) or os.path.exists(c):
+        return 'cinza'
+    return 'azuis'
+
+
+def ligar(p, destino):
+    if os.path.lexists(p):
+        os.unlink(p)
+    os.symlink(os.path.relpath(destino, os.path.dirname(p)), p)
+
+
+def caches():
+    for tema in ('CarinaeOS', 'WhiteSur', 'WhiteSur-dark', 'WhiteSur-light'):
+        d = os.path.join(ICONES, tema)
+        if os.path.isfile(os.path.join(d, 'icon-theme.cache')):
+            subprocess.run(['gtk-update-icon-cache', '-qf', d], check=False)
+        try:
+            os.utime(d)      # os programas Qt veem que o tema mudou
+        except OSError:
+            pass
+
+
+def cinza():
+    alvos = alvos_whitesur()
+    if not os.path.exists(COPIA):
+        with tarfile.open(COPIA, 'w') as t:
+            for p in alvos:
+                if not (os.path.islink(p) and 'carinaeos/pastas' in os.readlink(p)):
+                    t.add(p, arcname=os.path.relpath(p, ICONES))
+    for p in alvos:
+        ligar(p, os.path.join(NOVAS, os.path.basename(p)))
+    os.makedirs(CARINAE, exist_ok=True)
+    for n in nomes():
+        ligar(os.path.join(CARINAE, n), os.path.join(NOVAS, n))
+    caches()
+
+
+def azuis():
+    if os.path.exists(COPIA):
+        for p in alvos_whitesur():
+            if os.path.islink(p) and 'carinaeos/pastas' in os.readlink(p):
+                os.unlink(p)
+        with tarfile.open(COPIA) as t:
+            try:
+                t.extractall(ICONES, filter="tar")
+            except TypeError:
+                t.extractall(ICONES)
+    for n in nomes():
+        p = os.path.join(CARINAE, n)
+        if os.path.islink(p) and 'carinaeos/pastas' in os.readlink(p):
+            os.unlink(p)
+    caches()
+
+
+if __name__ == '__main__':
+    acao = sys.argv[1] if len(sys.argv) > 1 else 'qual'
+    if acao == 'qual':
+        print(qual())
+    elif acao in ('cinza', 'azuis'):
+        if os.geteuid() != 0 and RAIZ == '/':
+            sys.exit('pastas: tem de correr como root (pkexec)')
+        (cinza if acao == 'cinza' else azuis)()
+        print(qual())
+    else:
+        sys.exit('uso: pastas qual | cinza | azuis')
