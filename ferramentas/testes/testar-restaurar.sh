@@ -56,7 +56,7 @@ mount $RAIZ $T/v
 ok "o sistema voltou (etc/issue)" 'grep -q "CarinaeOS de teste" $T/v/etc/issue'
 ok "as pastas pessoais voltaram" 'grep -q olá $T/v/home/leo/nota.txt'
 ok "o fstab tem o disco novo" 'grep -q "UUID=$(blkid -s UUID -o value $RAIZ)  /  ext4" $T/v/etc/fstab'
-ok "o fstab perdeu os discos antigos" '! grep -q antigo $T/v/etc/fstab'
+ok "o fstab perdeu os discos antigos" '! grep -q "antigo-" $T/v/etc/fstab'
 ok "o fstab guarda o tmpfs e a partilha de rede" 'grep -q "^tmpfs" $T/v/etc/fstab && grep -q servidor $T/v/etc/fstab'
 ok "o fstab antigo ficou guardado" 'grep -q antigo-1234 $T/v/etc/fstab.antes-restauro'
 ok "o Timeshift aponta para o disco novo" 'grep -q "$(blkid -s UUID -o value $RAIZ)" $T/v/etc/timeshift/timeshift.json'

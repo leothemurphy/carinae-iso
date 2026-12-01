@@ -187,7 +187,7 @@ EOF
     [ -s "$ALVO/etc/timeshift/timeshift.json" ] && \
         sed -i -E "s/(\"backup_device_uuid\" *: *\")[^\"]*\"/\1$raiz\"/" "$ALVO/etc/timeshift/timeshift.json"
 
-    for d in dev dev/pts proc sys run; do mount --bind "/$d" "$ALVO/$d"; done
+    for d in dev dev/pts proc sys run; do mkdir -p "$ALVO/$d"; mount --bind "/$d" "$ALVO/$d"; done
     [ $UEFI = 1 ] && [ -d /sys/firmware/efi/efivars ] && mount --bind /sys/firmware/efi/efivars "$ALVO/sys/firmware/efi/efivars" 2>/dev/null
     passo "A preparar o arranque (initramfs)…"
     chroot "$ALVO" update-initramfs -u -k all >"$M/initramfs.log" 2>&1 || echo "  (aviso: o initramfs não se atualizou; veja $M/initramfs.log)"
