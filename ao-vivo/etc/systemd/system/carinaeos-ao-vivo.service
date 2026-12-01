@@ -1,0 +1,13 @@
+[Unit]
+Description=CarinaeOS: sessão ao vivo sem senha (só a correr da ISO)
+ConditionKernelCommandLine=boot=live
+After=live-config.service systemd-user-sessions.service
+Before=display-manager.service sddm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/carinaeos/ao-vivo
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

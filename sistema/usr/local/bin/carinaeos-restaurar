@@ -1,0 +1,3 @@
+#!/bin/sh
+# CarinaeOS — Restaurar uma cópia de um ponto de restauro (ficheiro .carinae)
+exec python3 /usr/local/share/carinaeos/restaurar/restaurar.py "$@"

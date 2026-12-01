@@ -1,0 +1,54 @@
+#!/bin/sh
+# CarinaeOS — só na sessão ao vivo (pen drive / ISO), nunca no sistema instalado
+# (o serviço carinaeos-ao-vivo só corre com "boot=live" no arranque):
+#  - entra direto na área de trabalho do CarinaeOS, sem senha (e, se o ecrã de entrada aparecer, sem senha);
+#  - o instalador e as tarefas de administrador não pedem senha;
+#  - a tela não se bloqueia sozinha;
+#  - o ícone "Instalar o CarinaeOS" na área de trabalho.
+# Corre ANTES do ecrã de entrada, depois de o live-config criar o utilizador. Tudo o que escreve fica na
+# camada de escrita da sessão ao vivo: o instalador copia o sistema a partir da imagem, nada disto passa.
+U=$(sed -n 's/.*\busername=\([^ ]*\).*/\1/p' /proc/cmdline); U=${U:-carinae}
+i=0
+while ! getent passwd "$U" >/dev/null && [ $i -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
+getent passwd "$U" >/dev/null || { echo "carinaeos-ao-vivo: não há o utilizador $U"; exit 0; }
+
+# sem senha (o live-config põe "live"): se o ecrã de entrada aparecer, basta carregar em Enter
+passwd -d "$U" >/dev/null 2>&1 || true
+
+# a sessão: a do CarinaeOS (X11); com "carinaeos.sessao=wayland" no arranque, a Wayland (para testar)
+SESSAO=carinae.desktop
+grep -qw 'carinaeos.sessao=wayland' /proc/cmdline && SESSAO=carinaeos-wayland.desktop
+mkdir -p /etc/sddm.conf.d
+cat > /etc/sddm.conf.d/zz-carinaeos-ao-vivo.conf <<FIM
+[Autologin]
+User=$U
+Session=$SESSAO
+Relogin=false
+FIM
+# o ecrã de entrada lembra a última sessão escolhida: na sessão ao vivo começa sempre na do CarinaeOS (X11)
+mkdir -p /var/lib/sddm
+printf '[Last]\nSession=%s\nUser=%s\n' "$( [ $SESSAO = carinae.desktop ] && echo /usr/share/xsessions/carinae.desktop || echo /usr/share/wayland-sessions/$SESSAO)" "$U" > /var/lib/sddm/state.conf
+chown -R sddm:sddm /var/lib/sddm 2>/dev/null || true
+
+mkdir -p /etc/polkit-1/rules.d
+cat > /etc/polkit-1/rules.d/49-carinaeos-ao-vivo.rules <<FIM
+// sessão ao vivo do CarinaeOS: o usuário de teste pode instalar o sistema sem senha
+polkit.addRule(function (action, subject) {
+    if (subject.user == "$U") return polkit.Result.YES;
+});
+FIM
+echo "$U ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/zz-carinaeos-ao-vivo
+chmod 440 /etc/sudoers.d/zz-carinaeos-ao-vivo
+
+H=$(getent passwd "$U" | cut -d: -f6)
+if [ -n "$H" ] && [ -d "$H" ]; then
+    mkdir -p "$H/.config/carinaeos"
+    cat > "$H/.config/carinaeos/energia.json" <<FIM
+{"bloquear": false, "bloquearAoSuspender": false, "botao": "perguntar", "desligarEcra": 0, "suspender": 0}
+FIM
+    touch "$H/.config/carinaeos/boas-vindas-vista"
+    # o ícone do instalador na área de trabalho (o papel de parede mostra-o enquanto este ficheiro existir)
+    echo sim > "$H/.config/carinaeos/ao-vivo"
+    chown -R "$U:$U" "$H/.config"
+fi
+exit 0

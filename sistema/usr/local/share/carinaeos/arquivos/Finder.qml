@@ -11,12 +11,14 @@ import "file:///usr/local/share/carinaeos/comum/tema"
 
 ApplicationWindow {
     id: janela
-    width: 1220; height: 780
+    // na janela de Abrir/Salvar dos outros programas (modo "escolher") a janela é um pouco menor
+    readonly property string modoEscolher: arquivos.escolher.modo || ""
+    width: modoEscolher ? 1040 : 1220; height: modoEscolher ? 680 : 780
     minimumWidth: 720; minimumHeight: 460
     visible: true
     flags: Qt.Window | Qt.FramelessWindowHint
     color: "transparent"
-    title: arquivos.titulo
+    title: modoEscolher ? (arquivos.escolher.titulo || (modoEscolher === "abrir" ? "Abrir" : "Salvar")) : arquivos.titulo
 
     readonly property bool maximizada: visibility === Window.Maximized || visibility === Window.FullScreen
 
@@ -146,6 +148,10 @@ ApplicationWindow {
         if (painelDetalhes) arquivos.detalhes(i);
     }
     function abrirItem(i) { renomearIndice = -1; arquivos.abrir(i) }
+    function focarNomeEscolha() { campoNomeEscolha.focar() }
+    // na janela de Abrir/Salvar: Enter na lista abre o ficheiro escolhido; Esc (com a lista ativa) cancela
+    Shortcut { enabled: janela.modoEscolher !== "" && vistaPasta.activeFocus && !rapida.visible && janela.renomearIndice < 0
+               sequence: "Escape"; onActivated: arquivos.escolherCancelar() }
     function apagar(permanente) {
         if (!arquivos.selecao.length) return;
         // na Lixeira, eliminar é sempre de vez: pede confirmação
@@ -645,16 +651,98 @@ ApplicationWindow {
                             }
                         }
 
-                        // clique no vazio: tira a seleção; botão direito: menu do fundo
+                        // clique no vazio: tira a seleção; botão direito: menu do fundo; arrastar no vazio: um
+                        // retângulo que seleciona os ficheiros que apanha (com Ctrl junta-os aos que já estavam).
+                        // Fica por cima das vistas Lista e Ícones; um clique num ficheiro, no cabeçalho ou nas barras
+                        // de rolar passa para baixo (mouse.accepted = false), e a roda do rato também.
                         MouseArea {
+                            id: laco
                             anchors.fill: parent
+                            z: 5
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            readonly property bool naLista: lista.visible
+                            readonly property var vista: naLista ? lista : grelha
+                            readonly property bool ativo: lista.visible || grelha.visible
+                            property real cx0: 0; property real cy0: 0     // onde começou, nas coordenadas do conteúdo
+                            property real mx: 0; property real my: 0       // onde está o rato (na vista)
+                            property bool lacando: false
+                            property var base: []
+                            function conteudo(x, y) {   // de coordenadas deste MouseArea para as do conteúdo da vista
+                                const v = vista;
+                                return Qt.point(x - v.x + v.contentX - v.originX, y - v.y + v.contentY - v.originY);
+                            }
+                            function itemEm(x, y) {
+                                const v = vista;
+                                return v.indexAt(x - v.x + v.contentX, y - v.y + v.contentY);
+                            }
+                            function atualizar() {
+                                const v = vista, a = laco.conteudo(mx, my);
+                                const x1 = Math.min(cx0, a.x), x2 = Math.max(cx0, a.x), y1 = Math.min(cy0, a.y), y2 = Math.max(cy0, a.y);
+                                const r = base.slice();
+                                const n = janela.itensJs.length;
+                                if (naLista) {
+                                    const h = 24;
+                                    for (let i = Math.max(0, Math.floor(y1 / h)); i < n && i * h < y2; i++) if (r.indexOf(i) === -1) r.push(i);
+                                } else {
+                                    const cols = Math.max(1, Math.floor(v.width / v.cellWidth));
+                                    for (let i = 0; i < n; i++) {
+                                        const ix = (i % cols) * v.cellWidth + 8, iy = Math.floor(i / cols) * v.cellHeight + 4;
+                                        const iw = v.cellWidth - 16, ih = v.cellHeight - 8;
+                                        if (ix < x2 && ix + iw > x1 && iy < y2 && iy + ih > y1 && r.indexOf(i) === -1) r.push(i);
+                                    }
+                                }
+                                arquivos.definirSelecao(r);
+                            }
                             onPressed: (r) => {
+                                const sobreItem = ativo && laco.itemEm(r.x, r.y) >= 0;
+                                const noCabecalho = naLista && lista.visible && r.y < cabecalho.height;
+                                const naBarra = r.x > width - 14 || (naLista && r.y > height - 14 && lista.contentWidth > lista.width);
+                                if (sobreItem || noCabecalho || naBarra) { r.accepted = false; return; }
                                 vistaPasta.forceActiveFocus();
                                 janela.renomearIndice = -1;
-                                if (!(r.modifiers & Qt.ControlModifier)) arquivos.limparSelecao();
-                                if (r.button === Qt.RightButton) menuFundo.popup();
+                                const juntar = r.modifiers & (Qt.ControlModifier | Qt.ShiftModifier);
+                                base = juntar ? arquivos.selecao.slice() : [];
+                                if (!juntar) arquivos.limparSelecao();
+                                if (r.button === Qt.RightButton) { menuFundo.popup(); janela.mostrarDetalhesPainel(); return; }
+                                const c = laco.conteudo(r.x, r.y);
+                                cx0 = c.x; cy0 = c.y; mx = r.x; my = r.y;
+                                lacando = false;
                                 janela.mostrarDetalhesPainel();
+                            }
+                            onPositionChanged: (r) => {
+                                if (!pressed || !ativo || !(r.buttons & Qt.LeftButton)) return;
+                                mx = r.x; my = r.y;
+                                const c = laco.conteudo(r.x, r.y);
+                                if (!lacando && Math.abs(c.x - cx0) + Math.abs(c.y - cy0) < 6) return;
+                                lacando = true;
+                                laco.atualizar();
+                            }
+                            onReleased: { lacando = false; rolarLaco.stop() }
+                            onCanceled: { lacando = false; rolarLaco.stop() }
+                            // perto da borda de cima ou de baixo, a vista rola sozinha (para apanhar mais)
+                            Timer {
+                                id: rolarLaco
+                                interval: 30; repeat: true
+                                running: laco.lacando && (laco.my < laco.vista.y + 24 || laco.my > laco.vista.y + laco.vista.height - 24)
+                                onTriggered: {
+                                    const v = laco.vista;
+                                    const passo = laco.my < v.y + 24 ? -14 : 14;
+                                    const max = Math.max(v.originY, v.originY + v.contentHeight - v.height);
+                                    v.contentY = Math.max(v.originY, Math.min(max, v.contentY + passo));
+                                    laco.atualizar();
+                                }
+                            }
+                            // o retângulo, desenhado nas coordenadas do conteúdo (acompanha quando a vista rola)
+                            Rectangle {
+                                visible: laco.lacando
+                                readonly property real ox: laco.vista.x - laco.vista.contentX + laco.vista.originX
+                                readonly property real oy: laco.vista.y - laco.vista.contentY + laco.vista.originY
+                                readonly property point a: laco.lacando ? laco.conteudo(laco.mx, laco.my) : Qt.point(0, 0)
+                                x: ox + Math.min(laco.cx0, a.x); y: oy + Math.min(laco.cy0, a.y)
+                                width: Math.abs(a.x - laco.cx0); height: Math.abs(a.y - laco.cy0)
+                                color: Qt.rgba(t.acento.r, t.acento.g, t.acento.b, 0.16)
+                                border.width: 1; border.color: t.acento
+                                radius: 2
                             }
                         }
 
@@ -923,6 +1011,92 @@ ApplicationWindow {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // ---- 4b. janela de Abrir/Salvar: nome, tipo de ficheiro, Cancelar e Abrir/Salvar ----------------
+            Rectangle {
+                id: barraEscolher
+                visible: janela.modoEscolher !== ""
+                Layout.fillWidth: true
+                Layout.preferredHeight: visible ? 56 : 0
+                color: t.barra
+                property bool substituir: false     // "já existe": o botão passa a "Substituir"
+                property string erro: ""
+                readonly property bool salvar: janela.modoEscolher === "salvar"
+                readonly property var filtros: arquivos.escolher.filtros || []
+                function confirmar() {
+                    if (substituir) { arquivos.escolherSubstituir(campoNomeEscolha.text); return; }
+                    const r = arquivos.escolherConfirmar(campoNomeEscolha.text);
+                    if (r === "existe") { substituir = true; erro = janela.modoEscolher === "salvar-varios"
+                                          ? "Já existem ficheiros com estes nomes nesta pasta. Substituir?"
+                                          : "Já existe um ficheiro com este nome. Substituir?"; }
+                    else if (r === "entrou") erro = "";
+                    else erro = r;
+                }
+                Connections {
+                    target: arquivos
+                    function onEscolhaPedida(nome) { campoNomeEscolha.text = nome }
+                    function onCaminhoMudou() { barraEscolher.substituir = false; barraEscolher.erro = "" }
+                }
+                Component.onCompleted: if (salvar) { campoNomeEscolha.text = arquivos.escolher.nome || ""; Qt.callLater(janela.focarNomeEscolha) }
+                Rectangle { width: parent.width; height: 1; color: t.linha }
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
+                    spacing: 10
+                    Text { visible: barraEscolher.salvar; text: "Nome:"; color: t.texto2; font.pixelSize: 13 }
+                    CampoW {
+                        id: campoNomeEscolha
+                        visible: barraEscolher.salvar
+                        Layout.preferredWidth: 320; Layout.fillWidth: false
+                        onAceite: barraEscolher.confirmar()
+                        onTextChanged: { barraEscolher.substituir = false; barraEscolher.erro = "" }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: barraEscolher.erro
+                        color: barraEscolher.substituir ? t.texto : t.perigo
+                        font.pixelSize: 12; elide: Text.ElideRight
+                    }
+                    BotaoW {
+                        visible: barraEscolher.filtros.length > 1
+                        texto: (barraEscolher.filtros[arquivos.filtroEscolha] || ["Todos os ficheiros"])[0] + "  ▾"
+                        onClicado: menuFiltros.popup()
+                        // a lista dos tipos (um Popup simples: só muda quando se clica num deles)
+                        Popup {
+                            id: menuFiltros
+                            y: -implicitHeight - 4
+                            padding: 5
+                            width: Math.max(220, parent.width)
+                            function popup() { open() }
+                            background: Rectangle { radius: 8; color: t.menu; border.width: 0.5; border.color: t.menuBorda }
+                            contentItem: Column {
+                                Repeater {
+                                    model: barraEscolher.filtros
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        required property int index
+                                        width: menuFiltros.width - 10; height: 26; radius: 4
+                                        color: rf.containsMouse ? t.acento : "transparent"
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter; x: 10
+                                            text: (index === arquivos.filtroEscolha ? "✓  " : "    ") + modelData[0]
+                                            color: rf.containsMouse ? t.acentoTexto : t.texto; font.pixelSize: 13
+                                        }
+                                        MouseArea { id: rf; anchors.fill: parent; hoverEnabled: true
+                                                    onClicked: { arquivos.definirFiltroEscolha(index); menuFiltros.close() } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    BotaoW { texto: "Cancelar"; onClicado: arquivos.escolherCancelar() }
+                    BotaoW {
+                        destaque: true
+                        texto: barraEscolher.substituir ? "Substituir"
+                             : (arquivos.escolher.botao || (janela.modoEscolher === "abrir" ? (arquivos.escolher.pastas ? "Escolher" : "Abrir") : "Salvar"))
+                        onClicado: barraEscolher.confirmar()
                     }
                 }
             }

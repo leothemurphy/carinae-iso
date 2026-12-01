@@ -1,0 +1,71 @@
+#!/usr/bin/python3
+"""CarinaeOS - para os "Recentes" do lançador.
+
+  N app.desktop   instalado há pouco (até 30 dias) e ainda não aberto, o mais novo primeiro
+  R app.desktop   aberto há pouco, pela hora (do registo da Aurora, ~/.local/share/carinaeos/usados.json)
+
+"Instalado" é a primeira vez que este programa vê o .desktop (guardado em ~/.cache/carinaeos/apps-conhecidas.json).
+Antes contava a data do ficheiro .desktop, e cada ATUALIZAÇÃO de um app (ex.: o Claude) o punha como "Novo" outra vez.
+Na primeira vez que corre, tudo o que já existe conta como conhecido (nada aparece como novo).
+"""
+import json
+import os
+import time
+
+CASA = os.path.expanduser('~')
+PASTAS = ['/usr/share/applications', '/usr/local/share/applications', CASA + '/.local/share/applications',
+          '/var/lib/flatpak/exports/share/applications', CASA + '/.local/share/flatpak/exports/share/applications']
+CONHECIDAS = CASA + '/.cache/carinaeos/apps-conhecidas.json'
+USADOS = CASA + '/.local/share/carinaeos/usados.json'
+
+
+def ler(caminho):
+    try:
+        with open(caminho) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+apps = set()
+for p in PASTAS:
+    for raiz, _, ficheiros in os.walk(p):
+        for f in ficheiros:
+            if f.endswith('.desktop'):
+                apps.add(os.path.relpath(os.path.join(raiz, f), p).replace('/', '-'))
+
+agora = time.time()
+conhecidas = ler(CONHECIDAS)
+mudou = False
+if not isinstance(conhecidas, dict):
+    conhecidas = {a: 0 for a in apps}
+    mudou = True
+for a in apps:
+    if a not in conhecidas:
+        conhecidas[a] = agora
+        mudou = True
+if mudou:
+    try:
+        os.makedirs(os.path.dirname(CONHECIDAS), exist_ok=True)
+        with open(CONHECIDAS + '.tmp', 'w') as f:
+            json.dump(conhecidas, f)
+        os.replace(CONHECIDAS + '.tmp', CONHECIDAS)
+    except OSError:
+        pass
+
+uso = ler(USADOS)
+if not isinstance(uso, dict):
+    uso = {}
+
+
+def ultima(a):
+    v = uso.get(a)
+    return float(v.get('t', 0)) / 1000 if isinstance(v, dict) else 0
+
+
+novos = sorted(((t, a) for a, t in conhecidas.items()
+                if a in apps and t > agora - 30 * 86400 and ultima(a) < t), reverse=True)
+for _, a in novos[:24]:
+    print('N', a)
+for _, a in sorted(((ultima(a), a) for a in uso if a in apps and ultima(a) > 0), reverse=True)[:24]:
+    print('R', a)

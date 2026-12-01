@@ -12,7 +12,9 @@
 # Este ficheiro e o "motor": lista pastas, abre ficheiros, move para a lixeira,
 # renomeia, cria pastas e copia/cola. O desenho esta no Main.qml ao lado.
 
+import fnmatch
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -38,7 +40,7 @@ def correr(cmd, espera=True):
 
 from PySide6.QtCore import (Property, Q_ARG, QMetaObject, QObject, QSize, Qt,  # noqa: E402
                             Signal, Slot)
-from PySide6.QtCore import QMimeData, QPointF, QRectF, QTimer, QUrl  # noqa: E402
+from PySide6.QtCore import QFileSystemWatcher, QMimeData, QPointF, QRectF, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import (QColor, QGuiApplication, QIcon, QImage, QImageReader,  # noqa: E402
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap)
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
@@ -62,6 +64,18 @@ def _ler_estilo():
 
 
 ESTILO = _ler_estilo()
+
+# ---- modo "escolher": a janela de Abrir/Salvar dos outros programas (pelo portal do CarinaeOS) --------------
+# O carinaeos-portal põe o pedido em CARINAEOS_ESCOLHER (JSON): modo ("abrir", "salvar" ou "salvar-varios"),
+# titulo, botao, multiplos, pastas, filtros [[nome, [[tipo, padrão]]]], filtro, pasta, nome, ficheiros e
+# resposta (o ficheiro onde se escreve o que foi escolhido). Fechar a janela sem escolher = cancelar.
+try:
+    ESCOLHER = json.loads(os.environ.pop('CARINAEOS_ESCOLHER', '') or 'null')
+except ValueError:
+    ESCOLHER = None
+if not isinstance(ESCOLHER, dict) or ESCOLHER.get('modo') not in ('abrir', 'salvar', 'salvar-varios'):
+    ESCOLHER = None
+ULTIMA_ESCOLHA = os.path.join(HOME, '.config/carinaeos/escolher-ultima-pasta')
 # a Lixeira (a do freedesktop, a mesma do "gio trash"): os ficheiros e, à parte, de onde vieram
 LIXO = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.join(HOME, '.local/share'), 'Trash')
 LIXO_F = os.path.join(LIXO, 'files')
@@ -703,6 +717,7 @@ class Arquivos(QObject):
     pedeSenha = Signal(int, str)
     sistemaMudou = Signal()
     velocidadePronta = Signal(str)
+    escolhaPedida = Signal(str)   # modo salvar: um ficheiro clicado passa o nome para a caixa "Nome"
 
     # a lista de itens: cada vez que é trocada avisa o QML pelo listaMudou. O aspeto Finder usa a
     # propriedade "lista" (que só muda aqui) em vez de "itens" (que muda a cada clique, pelo mudou):
@@ -767,6 +782,15 @@ class Arquivos(QObject):
         self._copiados = []
         self._recortados = False
         self._iniciar_win()
+        # a pasta aberta atualiza-se sozinha quando algo muda nela (um ficheiro novo pelo terminal, uma cópia
+        # noutro programa…). inotify: não gasta nada enquanto nada muda. Nas pastas de rede não se vigia.
+        self._vigia = QFileSystemWatcher(self)
+        self._vigia.directoryChanged.connect(lambda _c: self._mudouNoDisco(300))
+        self._vigia.fileChanged.connect(lambda _c: self._mudouNoDisco(1500))   # um ficheiro a crescer
+        self._vigia_relogio = QTimer(self)
+        self._vigia_relogio.setSingleShot(True)
+        self._vigia_relogio.timeout.connect(self._recarregarSozinho)
+        self._filtro_escolha = int((ESCOLHER or {}).get('filtro') or 0)
         self.entrar('carinae:inicio')
         self.mudou.connect(self._pedir_nav)
         self._refazer_nav()
@@ -1037,6 +1061,7 @@ class Arquivos(QObject):
         except PermissionError:
             self.aviso.emit("Sem permissão para ler esta pasta")
             nomes = []
+        padroes = self._padroes_escolha()
         for nome in nomes:
             if nome.startswith('.') and not self._ocultos:
                 continue          # ocultos: só com Ctrl+H
@@ -1048,6 +1073,11 @@ class Arquivos(QObject):
                 st = os.stat(p)
             except OSError:
                 continue
+            if ESCOLHER and not pasta:
+                if ESCOLHER.get('pastas') or ESCOLHER['modo'] == 'salvar-varios':
+                    continue      # a escolher uma pasta: os ficheiros não interessam
+                if padroes and not any(fnmatch.fnmatch(nome.lower(), x) for x in padroes):
+                    continue
             trancado = self._esta_trancado(p)
             if trancado and not pasta:
                 try:
@@ -1081,7 +1111,35 @@ class Arquivos(QObject):
         self._itens = itens
         if self._selecao:
             self._selecao = [i for i in self._selecao if i < len(itens)]
+        self._vigiar(itens)
         self.mudou.emit()
+
+    # ---- a pasta aberta atualiza-se sozinha ---------------------------------------------------------
+    def _vigiar(self, itens):
+        antigos = self._vigia.directories() + self._vigia.files()
+        if antigos:
+            self._vigia.removePaths(antigos)
+        c = self._caminho
+        if c.startswith('carinae:') or e_rede(c):
+            return
+        # a pasta (ficheiros que aparecem, saem ou mudam de nome) e os ficheiros dela (um que esteja a crescer,
+        # como uma ISO a ser juntada); numa pasta enorme só a pasta, para não gastar vigias do sistema
+        caminhos = [c] + ([i['caminho'] for i in itens if not i['pasta']] if len(itens) <= 400 else [])
+        self._vigia.addPaths(caminhos)
+
+    def _mudouNoDisco(self, espera):
+        # junta as mudanças seguidas numa só leitura; um ficheiro a crescer só relê a cada 1,5 s
+        if not self._vigia_relogio.isActive():
+            self._vigia_relogio.start(espera)
+
+    def _recarregarSozinho(self):
+        if self._caminho.startswith('carinae:'):
+            return
+        nomes = [self._itens[i]['nome'] for i in self._selecao if 0 <= i < len(self._itens)]
+        self._listar()
+        if nomes:
+            self._selecao = [i for i, it in enumerate(self._itens) if it['nome'] in nomes]
+            self.mudou.emit()
 
     # ---- etiquetas (nome, cor e ícone próprios) --------------------------------
     ETQ_CFG = os.path.join(HOME, '.config/carinaeos/arquivos-etiquetas.json')
@@ -1704,6 +1762,17 @@ class Arquivos(QObject):
         else:
             self._selecao = [indice]
         self.mudou.emit()
+        item = self._itens[indice]
+        if ESCOLHER and ESCOLHER['modo'] == 'salvar' and not item['pasta']:
+            self.escolhaPedida.emit(item['nome'])
+
+    @Slot('QVariantList')
+    def definirSelecao(self, indices):
+        """A seleção por retângulo (arrastar o rato no vazio)."""
+        novo = sorted({int(i) for i in indices if 0 <= int(i) < len(self._itens)})
+        if novo != self._selecao:
+            self._selecao = novo
+            self.mudou.emit()
 
     @Slot(int, int)
     def selecionarIntervalo(self, de, ate):
@@ -1751,6 +1820,124 @@ class Arquivos(QObject):
     def limparSelecao(self):
         self._selecao = []
         self.mudou.emit()
+
+    # ---- modo "escolher" (janela de Abrir/Salvar dos outros programas) ----------------------------------
+    @Property('QVariantMap', constant=True)
+    def escolher(self):
+        return ESCOLHER or {}
+
+    @Property(int, notify=mudou)
+    def filtroEscolha(self):
+        return self._filtro_escolha
+
+    @Slot(int)
+    def definirFiltroEscolha(self, i):
+        self._filtro_escolha = i
+        self._listar()
+
+    def _padroes_escolha(self):
+        """Os padrões (*.png…) do filtro escolhido, em minúsculas; [] = mostrar tudo."""
+        if not ESCOLHER:
+            return []
+        filtros = ESCOLHER.get('filtros') or []
+        if not (0 <= self._filtro_escolha < len(filtros)):
+            return []
+        padroes = []
+        for tipo, valor in filtros[self._filtro_escolha][1]:
+            if int(tipo) == 0:
+                padroes.append(str(valor).lower())
+            else:   # um tipo (image/png, image/*): as extensões que o sistema conhece para ele
+                exts = []
+                if str(valor).endswith('/*'):
+                    base = str(valor)[:-1]
+                    exts = [e for e, m in mimetypes.types_map.items() if m.startswith(base)]
+                else:
+                    exts = mimetypes.guess_all_extensions(str(valor))
+                if not exts:
+                    return []      # tipo desconhecido: melhor mostrar tudo do que esconder o que se procura
+                padroes += ['*' + e.lower() for e in exts]
+        return [] if '*' in padroes else padroes
+
+    def _responder(self, caminhos):
+        r = ESCOLHER.get('resposta')
+        try:
+            if r:
+                with open(r, 'w', encoding='utf-8') as f:
+                    json.dump({'uris': [QUrl.fromLocalFile(c).toString() for c in caminhos],
+                               'filtro': self._filtro_escolha}, f)
+        except OSError as e:
+            self.aviso.emit('Não consegui responder ao programa: %s' % e)
+            return
+        if not self._caminho.startswith('carinae:'):
+            try:
+                os.makedirs(os.path.dirname(ULTIMA_ESCOLHA), exist_ok=True)
+                with open(ULTIMA_ESCOLHA, 'w', encoding='utf-8') as f:
+                    f.write(self._caminho)
+            except OSError:
+                pass
+        QGuiApplication.quit()
+
+    @Slot(str, result=str)
+    def escolherConfirmar(self, nome):
+        """O botão Abrir/Salvar. Devolve '' (feito), 'entrou' (abriu uma pasta), 'existe' (perguntar se
+        substitui) ou o texto de um erro para mostrar."""
+        if not ESCOLHER:
+            return ''
+        modo = ESCOLHER['modo']
+        aqui = not self._caminho.startswith('carinae:')
+        sel = [self._itens[i] for i in self._selecao if 0 <= i < len(self._itens)]
+        if modo == 'abrir':
+            if ESCOLHER.get('pastas'):
+                pastas = [i['caminho'] for i in sel if i['pasta']]
+                if not pastas:
+                    if not aqui:
+                        return 'Escolha uma pasta'
+                    pastas = [self._caminho]
+                self._responder(pastas if ESCOLHER.get('multiplos') else pastas[:1])
+                return ''
+            fich = [i['caminho'] for i in sel if not i['pasta']]
+            if not fich:
+                if len(sel) == 1:
+                    self.entrar(sel[0]['caminho'])
+                    return 'entrou'
+                return 'Escolha um ficheiro'
+            self._responder(fich if ESCOLHER.get('multiplos') else fich[:1])
+            return ''
+        if not aqui:
+            return 'Escolha primeiro a pasta onde guardar'
+        if modo == 'salvar-varios':
+            pasta = sel[0]['caminho'] if len(sel) == 1 and sel[0]['pasta'] else self._caminho
+            nomes = ESCOLHER.get('ficheiros') or []
+            if any(os.path.exists(os.path.join(pasta, n)) for n in nomes) and nome != '!substituir':
+                return 'existe'
+            self._responder([os.path.join(pasta, n) for n in nomes])
+            return ''
+        nome = (nome or '').strip()
+        if not nome:
+            return 'Escreva um nome'
+        if '/' in nome:
+            return 'O nome não pode ter "/"'
+        destino = os.path.join(self._caminho, nome)
+        if os.path.isdir(destino):
+            self.entrar(destino)
+            return 'entrou'
+        if os.path.exists(destino):
+            return 'existe'
+        self._responder([destino])
+        return ''
+
+    @Slot(str)
+    def escolherSubstituir(self, nome):
+        if not ESCOLHER:
+            return
+        if ESCOLHER['modo'] == 'salvar-varios':
+            self.escolherConfirmar('!substituir')
+        else:
+            self._responder([os.path.join(self._caminho, (nome or '').strip())])
+
+    @Slot()
+    def escolherCancelar(self):
+        QGuiApplication.quit()
 
     # ---- bandeja: som, rede, wi-fi, velocidade e papéis de parede --------------
     def _cmd(self, args, timeout=4):
@@ -2158,6 +2345,12 @@ class Arquivos(QObject):
             return
         if item['pasta']:
             self.entrar(item['caminho'])
+        elif ESCOLHER:
+            # na janela de Abrir: duplo clique escolhe o ficheiro; na de Salvar: passa o nome para a caixa
+            if ESCOLHER['modo'] == 'abrir' and not ESCOLHER.get('pastas'):
+                self._responder([item['caminho']])
+            elif ESCOLHER['modo'] == 'salvar':
+                self.escolhaPedida.emit(item['nome'])
         else:
             # abrir com o programa predefinido do sistema (xdg-open), sem bloquear
             correr(['xdg-open', item['caminho']], espera=False)
@@ -3440,6 +3633,18 @@ def main():
     # pasta nos argumentos (caminho, file:///..., smb://, \\\\servidor ou carinae:rede): abre lá
     especial = next((a for a in sys.argv[1:] if a.startswith(('carinae:', 'smb://', '\\\\'))), None)
     pasta, ficheiro = (None, None) if especial else pasta_inicial(sys.argv[1:])
+    if ESCOLHER:
+        # a janela de Abrir/Salvar: a pasta que o programa pediu, senão a última usada, senão a pasta pessoal
+        especial, ficheiro = None, ESCOLHER.get('selecionar') or None
+        pasta = ESCOLHER.get('pasta') or ''
+        if not os.path.isdir(pasta):
+            try:
+                with open(ULTIMA_ESCOLHA, encoding='utf-8') as f:
+                    pasta = f.read().strip()
+            except OSError:
+                pasta = ''
+        if not os.path.isdir(pasta) or e_rede(pasta):
+            pasta = HOME
     if especial:
         arquivos.entrar(especial)
     if pasta:

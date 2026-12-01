@@ -21,6 +21,7 @@ echo "== CarinaeOS Wayland: sessão a começar $(date)"
 # --- ambiente: tudo Wayland nativo (sem Xwayland) ----------------------------------------
 unset DISPLAY XAUTHORITY
 export XDG_CURRENT_DESKTOP=CarinaeOS
+export GTK_USE_PORTAL=1   # as apps GTK usam a janela de Abrir/Salvar do CarinaeOS (o Documentos)
 export XDG_SESSION_DESKTOP=carinaeos-wayland
 export DESKTOP_SESSION=carinaeos-wayland
 export XDG_SESSION_TYPE=wayland
@@ -134,6 +135,13 @@ case "$MODO" in
 esac
 VIRT=$(systemd-detect-virt --vm 2>/dev/null); [ "$VIRT" = none ] && VIRT=""
 [ -n "$VIRT" ] && echo "== máquina virtual: $VIRT"
+# máquina virtual (VirtualBox, VMware, QEMU…): a placa virtual não desenha bem com o wlroots (ecrã preto,
+# a sessão caía e voltava ao ecrã de entrada). Desenho por software e o rato desenhado pela sessão.
+if [ -n "$VIRT" ] && [ "$MODO" != software ]; then
+    MODO=software
+    modo_software
+    export WLR_NO_HARDWARE_CURSORS=1
+fi
 
 if command -v dbus-update-activation-environment >/dev/null; then
     dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP DESKTOP_SESSION \
@@ -170,8 +178,19 @@ ARR="$ARR
 # programas antigos (X11): Xwayland preguiçoso, só arranca quando um precisar
 X11ARG=--com-x11; [ -e "$HOME/.config/carinaeos/wayland-sem-x11" ] && X11ARG=--sem-x11
 echo "== a arrancar a Gravidade-wl ($X11ARG)"
+T_ARRANQUE=$(date +%s)
 gravidade-wl $X11ARG --arrancar "$ARR"
 r=$?
+# caiu logo a seguir a arrancar (em menos de 15 s) com a placa: tenta outra vez com o desenho por software,
+# em vez de voltar ao ecrã de entrada
+if [ "$r" -ne 0 ] && [ "$MODO" != software ] && [ $(( $(date +%s) - T_ARRANQUE )) -lt 15 ]; then
+    echo "!! a Gravidade-wl caiu ao arrancar ($r): a tentar o modo software"
+    MODO=software
+    modo_software
+    export WLR_NO_HARDWARE_CURSORS=1
+    gravidade-wl $X11ARG --arrancar "$ARR"
+    r=$?
+fi
 # o modo misto não acendeu nenhum monitor (a Gravidade-wl sai com 3): tenta já o desenho por software
 if [ "$r" -eq 3 ] && [ "$MODO" = misto ]; then
     echo "!! o modo misto não acendeu nenhum monitor: a tentar o modo software"

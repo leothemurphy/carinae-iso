@@ -2,7 +2,7 @@
 # ferramentas/pacotes.sh a partir da varredura), mais o que só a ISO precisa (sessão ao vivo e instalador).
 
 # ---- só a ISO ----
-live-boot live-config live-config-systemd calamares calamares-settings-debian
+live-boot live-config live-config-systemd user-setup sudo live-tools calamares calamares-settings-debian
 firefox-esr firefox-esr-l10n-pt-br breeze-cursor-theme
 
 # ---- a base gráfica (no PC vieram como dependências; aqui ficam explícitas) ----

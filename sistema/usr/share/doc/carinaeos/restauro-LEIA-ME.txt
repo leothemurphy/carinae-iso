@@ -1,0 +1,18 @@
+CarinaeOS — cópia de um ponto de restauro (formato 1)
+
+Atualizações › Pontos de restauro › «Guardar cópia…» grava, na pasta escolhida (disco ou pen):
+
+  CarinaeOS-restauro-AAAA-MM-DD_HH-MM-SS.carinae          a cópia (num FAT32: .carinae.000, .001, … de 3,9 GB)
+  CarinaeOS-restauro-AAAA-MM-DD_HH-MM-SS.carinae.json     o que lá está, em claro (para mostrar sem a senha)
+  CarinaeOS-restauro-AAAA-MM-DD_HH-MM-SS.carinae.sha256   para verificar que a cópia não se estragou
+
+O .carinae é:  gpg (AES-256, só senha)  ->  zstd (ou gzip, ver "compressao")  ->  dois arquivos tar seguidos:
+  1) carinaeos-restauro.json, discos.json (lsblk), fstab, e o ponto de restauro (o sistema todo, sem /home/*)
+  2) só se "pastas_pessoais": true — /home como estava no momento da cópia (sem .cache e sem a Reciclagem)
+Os donos vão em números (--numeric-owner), com ACL e atributos estendidos.
+
+Abrir à mão (para testar ou restaurar sem a ISO):
+  cat CarinaeOS-restauro-….carinae* | gpg -d | zstd -d | tar -x --ignore-zeros --numeric-owner --xattrs --xattrs-include='*' --acls -C /DESTINO
+
+Na ISO: o "Restaurar uma cópia" (carinaeos-restaurar) faz isto: pede o arquivo e a senha, mostra o .json,
+apaga o disco escolhido, extrai, põe os UUID novos no /etc/fstab e instala o GRUB (/usr/lib/carinaeos/restaurar).

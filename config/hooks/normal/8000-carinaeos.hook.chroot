@@ -59,7 +59,13 @@ for u in carinae-preaquecer.service carinae-adiar.timer carinaeos-convidado.serv
          fail2ban.service ufw.service; do
   systemctl enable "$u" 2>/dev/null || echo "AVISO: não liguei $u"
 done
-systemctl --global enable carinaeos-aquecer.timer carinaeos-calendarios.timer carinaeos-atualizacoes.timer 2>/dev/null || true
+systemctl --global enable carinaeos-aquecer.timer carinaeos-atualizacoes.timer 2>/dev/null || true
+# os calendários: a agenda nova (o carinaeos-calendarios antigo falhava a cada 30 min; desligado no PC a 01/12)
+systemctl --global enable carinaeos-agenda-ical.timer 2>/dev/null || true
+# as sobras do GNOME/KDE que o PC esconde (limpeza de 01/12): o indexador de ficheiros não arranca
+systemctl --global mask localsearch-3.service 2>/dev/null || true
+# a sessão ao vivo: entrar sem senha, instalador sem senha (só corre com "boot=live": inerte no instalado)
+systemctl enable carinaeos-ao-vivo.service || echo "AVISO: não liguei o carinaeos-ao-vivo"
 # desligados até a pessoa os ligar nas Configurações
 systemctl disable ssh.service ssh.socket smbd.service nmbd.service samba-ad-dc.service mpd.service mpd.socket 2>/dev/null || true
 systemctl --global disable mpd.service mpd.socket 2>/dev/null || true

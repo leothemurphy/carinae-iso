@@ -1,0 +1,7 @@
+CarinaeOS — as pastas (scalable/places/folder*, user-*, …)
+
+Desenho das pastas do tema Yaru do Ubuntu (https://github.com/ubuntu/yaru), licença CC BY-SA 4.0
+(Creative Commons Attribution-ShareAlike 4.0), recoloridas para o CarinaeOS: cinza-escuro, com a aba e os
+desenhos no roxo do lótus; a pasta normal tem o lótus do CarinaeOS gravado em relevo. Os desenhos das pastas
+que o Yaru não tem vêm do tema WhiteSur (GPL-3.0). Estas pastas ficam com a mesma licença CC BY-SA 4.0.
+Feitas com ferramentas/pastas-yaru.py (carinae-ambiente).

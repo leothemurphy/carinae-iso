@@ -43,6 +43,7 @@ COMPOSITOR_CONF=$( . "$HOME/.config/carinaeos/sessao.conf" 2>/dev/null; echo "${
 
 # --- ambiente ---------------------------------------------------------------------------
 export XDG_CURRENT_DESKTOP="CarinaeOS"
+export GTK_USE_PORTAL=1   # as apps GTK usam a janela de Abrir/Salvar do CarinaeOS (o Documentos)
 export XDG_SESSION_DESKTOP=carinaeos
 export DESKTOP_SESSION=carinaeos
 export XDG_SESSION_TYPE=x11

@@ -1,0 +1,200 @@
+#!/bin/bash
+# CarinaeOS - restaurar uma cópia de um ponto de restauro (.carinae, feita em Atualizações › Guardar cópia),
+# a partir da sessão ao vivo (ISO). Corre como root (pkexec, pelo app "Restaurar uma cópia").
+#   restaurar procurar                 procura as cópias (.carinae.json) em todos os discos e pens
+#   restaurar discos                   os discos onde se pode restaurar (não o da ISO)
+#   restaurar senha COPIA              confirma a senha (lida da 1.ª linha da entrada) sem restaurar nada
+#   restaurar restaurar COPIA DISCO    APAGA o DISCO todo, restaura a cópia lá e põe-no a arrancar
+#                                      (a senha na 1.ª linha da entrada; a 2.ª tem de ser "APAGAR DISCO")
+# COPIA é o caminho do .carinae (as partes .carinae.000, .001… juntam-se sozinhas).
+# As linhas "@passo texto", "@erro texto", "@feito" e "@json {...}" são para o app.
+# Formato da cópia: /usr/share/doc/carinaeos/restauro-LEIA-ME.txt
+set -o pipefail
+export LC_ALL=C.UTF-8
+M=/run/carinaeos-restaurar
+ALVO=$M/alvo
+passo() { echo "@passo $*"; }
+erro() { echo "@erro $*"; exit 1; }
+
+# o disco de onde a ISO arrancou (nunca se mexe nele)
+disco_da_iso() {
+    local d
+    d=$(findmnt -no SOURCE /run/live/medium 2>/dev/null || findmnt -no SOURCE /lib/live/mount/medium 2>/dev/null)
+    [ -n "$d" ] && lsblk -no PKNAME "$d" 2>/dev/null | head -1
+}
+
+partes_de() {   # as partes de uma cópia, por ordem (uma só, ou .000 .001 …)
+    if [ -f "$1" ]; then echo "$1"; else ls -1 "$1".[0-9][0-9][0-9] 2>/dev/null; fi
+}
+
+ler_copia() {   # cat das partes -> gpg -> descomprimir (a senha no descritor 3)
+    local c=$1 comp
+    comp=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("compressao","zstd"))' "$c.json" 2>/dev/null)
+    # shellcheck disable=SC2046
+    cat $(partes_de "$c") | gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 -d 2>"$M/gpg.err" \
+        | if [ "$comp" = gzip ]; then gzip -dc; else zstd -dcq; fi
+}
+
+case "$1" in
+procurar)
+    mkdir -p "$M/m"
+    iso=$(disco_da_iso)
+    # 1) o que já está montado; 2) as partições por montar (montam-se só para ler, e ficam montadas)
+    while read -r nome fs ponto; do
+        [ -n "$fs" ] || continue
+        case "$fs" in vfat|exfat|ntfs|ntfs3|ext2|ext3|ext4|btrfs|xfs|f2fs) ;; *) continue ;; esac
+        [ -n "$iso" ] && [ "$(lsblk -no PKNAME "/dev/$nome" 2>/dev/null)" = "$iso" ] && continue
+        if [ -z "$ponto" ]; then
+            ponto="$M/m/$nome"; mkdir -p "$ponto"
+            mount -o ro "/dev/$nome" "$ponto" 2>/dev/null || { rmdir "$ponto"; continue; }
+        fi
+        find "$ponto" -maxdepth 4 -name 'CarinaeOS-restauro-*.carinae.json' 2>/dev/null | while read -r j; do
+            c=${j%.json}
+            [ -f "$c" ] || [ -f "$c.000" ] || continue
+            tam=0; for p in $(partes_de "$c"); do tam=$(( tam + $(stat -c %s "$p") )); done
+            python3 - "$j" "$c" "$nome" "$tam" <<'PY'
+import json, sys
+j, c, dev, tam = sys.argv[1:5]
+try:
+    d = json.load(open(j))
+except Exception:
+    d = {}
+d.update(copia=c, dispositivo=dev, tamanho_copia=int(tam))
+print('@json ' + json.dumps(d, ensure_ascii=False))
+PY
+        done
+    done < <(lsblk -rno NAME,FSTYPE,MOUNTPOINT | awk '{print $1, $2, $3}')
+    echo "@feito" ;;
+
+discos)
+    iso=$(disco_da_iso)
+    lsblk -J -b -d -o NAME,SIZE,MODEL,TRAN,TYPE,RM | python3 -c '
+import json, sys
+iso = sys.argv[1]
+for d in json.load(sys.stdin).get("blockdevices", []):
+    if d.get("type") != "disk" or d["name"] == iso or d["name"].startswith(("loop", "zram", "sr", "ram")):
+        continue
+    print("@json " + json.dumps({"nome": d["name"], "bytes": int(d.get("size") or 0), "modelo": (d.get("model") or "").strip(),
+                                "ligacao": d.get("tran") or "", "removivel": bool(d.get("rm"))}, ensure_ascii=False))
+' "$iso"
+    echo "@feito" ;;
+
+senha)
+    c=$2
+    [ -f "$c.json" ] || erro "Esta cópia não existe (o disco foi desligado?)."
+    IFS= read -r senha || senha=""
+    mkdir -p "$M"
+    # basta o começo: com a senha errada o gpg recusa logo
+    if ler_copia "$c" 3<<<"$senha" | head -c 65536 | tar -t --ignore-zeros 2>/dev/null | grep -q 'carinaeos-restauro.json'; then
+        echo "@feito"
+    else
+        grep -qi 'bad session key\|decryption failed\|bad passphrase' "$M/gpg.err" && erro "A senha não está certa."
+        erro "Não consegui abrir a cópia: $(tail -1 "$M/gpg.err" 2>/dev/null)"
+    fi ;;
+
+restaurar)
+    c=$2 disco=/dev/${3#/dev/}
+    [ -f "$c.json" ] || erro "Esta cópia não existe (o disco foi desligado?)."
+    tipo=$(lsblk -dno TYPE "$disco" 2>/dev/null)
+    # (um disco virtual "loop" só no teste automático)
+    [ -b "$disco" ] && { [ "$tipo" = disk ] || { [ "$tipo" = loop ] && [ "${CARINAEOS_RESTAURAR_TESTE:-}" = 1 ]; }; } || erro "O disco $disco não existe."
+    [ "${disco#/dev/}" = "$(disco_da_iso)" ] && erro "Esse é o disco de onde a ISO arrancou."
+    IFS= read -r senha || senha=""
+    IFS= read -r confirmacao || confirmacao=""
+    [ "$confirmacao" = "APAGAR DISCO" ] || erro "Falta a confirmação para apagar o disco."
+    # a cópia não pode estar no disco que vai ser apagado
+    for p in $(partes_de "$c"); do
+        src=$(findmnt -no SOURCE -T "$p")
+        [ "$(lsblk -no PKNAME "$src" 2>/dev/null)" = "${disco#/dev/}" ] && erro "A cópia está no disco que ia ser apagado. Escolha outro disco."
+    done
+    mkdir -p "$M"
+    sistema=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("sistema_bytes",0))' "$c.json")
+    tam=$(lsblk -bdno SIZE "$disco")
+    [ "$tam" -gt $(( sistema + sistema / 5 + 2 * 1024 * 1024 * 1024 )) ] || erro "O disco é pequeno demais para esta cópia."
+
+    passo "A confirmar a senha…"
+    ler_copia "$c" 3<<<"$senha" | head -c 65536 | tar -t --ignore-zeros 2>/dev/null | grep -q 'carinaeos-restauro.json' \
+        || erro "A senha não está certa."
+
+    passo "A preparar o disco ${disco#/dev/}…"
+    umount -R "$ALVO" 2>/dev/null
+    for p in $(lsblk -lnpo NAME "$disco" | tail -n +2); do umount "$p" 2>/dev/null; swapoff "$p" 2>/dev/null; done
+    wipefs -a -q "$disco" || erro "Não consegui limpar o disco (está em uso?)."
+    if [ -d /sys/firmware/efi ]; then
+        UEFI=1
+        sfdisk -q --label gpt "$disco" <<EOF || erro "Não consegui criar as partições."
+size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI"
+type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="CarinaeOS"
+EOF
+    else
+        UEFI=0
+        sfdisk -q --label gpt "$disco" <<EOF || erro "Não consegui criar as partições."
+size=1MiB, type=21686148-6449-6E6F-744E-656564454649, name="BIOS"
+type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="CarinaeOS"
+EOF
+    fi
+    udevadm settle
+    p1=$(lsblk -lnpo NAME "$disco" | sed -n 2p); p2=$(lsblk -lnpo NAME "$disco" | sed -n 3p)
+    [ -b "$p2" ] || erro "As partições novas não apareceram."
+    [ $UEFI = 1 ] && { mkfs.vfat -F 32 -n EFI "$p1" >/dev/null || erro "Não consegui formatar a partição EFI."; }
+    mkfs.ext4 -q -F -L CarinaeOS "$p2" || erro "Não consegui formatar a partição do sistema."
+    mkdir -p "$ALVO"
+    mount "$p2" "$ALVO" || erro "Não consegui montar o disco novo."
+    if [ $UEFI = 1 ]; then mkdir -p "$ALVO/boot/efi"; mount "$p1" "$ALVO/boot/efi" || erro "Não consegui montar a partição EFI."; fi
+
+    passo "A restaurar o sistema… (pode demorar bastante)"
+    total=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("sistema_bytes",0)+sum(p.get("bytes",0) for p in d.get("pessoais",[])))' "$c.json")
+    ( while sleep 5; do
+          usado=$(df -PB1 "$ALVO" | awk 'NR==2 {print $3}')
+          [ "$total" -gt 0 ] && pct=$(( usado * 100 / total )) && [ $pct -gt 99 ] && pct=99
+          echo "@passo A restaurar o sistema… ${pct:-?}% ($(numfmt --to=iec "$usado") de $(numfmt --to=iec "$total"))"
+      done ) &
+    vigia=$!
+    ler_copia "$c" 3<<<"$senha" | tar -x --ignore-zeros --numeric-owner --xattrs --xattrs-include='*' --acls -C "$ALVO" 2>"$M/tar.err"
+    r=$?
+    kill $vigia 2>/dev/null
+    [ $r -eq 0 ] || erro "A restauração falhou: $(grep -v 'Ignoring unknown extended header' "$M/tar.err" | tail -2)"
+    rm -f "$ALVO/carinaeos-restauro.json" "$ALVO/discos.json" "$ALVO/fstab"
+    [ -x "$ALVO/bin/sh" ] || [ -x "$ALVO/usr/bin/sh" ] || erro "A cópia não trazia um sistema."
+
+    passo "A ajustar o arranque ao disco novo…"
+    raiz=$(blkid -s UUID -o value "$p2")
+    {
+        echo "# CarinaeOS - restaurado de uma cópia ($(date '+%d/%m/%Y %H:%M')); o fstab antigo ficou em fstab.antes-restauro"
+        echo "UUID=$raiz  /  ext4  errors=remount-ro  0  1"
+        [ $UEFI = 1 ] && echo "UUID=$(blkid -s UUID -o value "$p1")  /boot/efi  vfat  umask=0077  0  1"
+        # do antigo só fica o que não depende dos discos de lá (tmpfs, ficheiro de troca, partilhas de rede)
+        grep -vE '^\s*(#|$)' "$ALVO/etc/fstab" 2>/dev/null | grep -vE '^\s*(UUID=|PARTUUID=|LABEL=|PARTLABEL=|/dev/)' \
+            | awk '$2 != "/" && $2 != "/boot/efi" && $2 != "/home"'
+    } > "$ALVO/etc/fstab.novo"
+    cp -a "$ALVO/etc/fstab" "$ALVO/etc/fstab.antes-restauro" 2>/dev/null
+    mv -f "$ALVO/etc/fstab.novo" "$ALVO/etc/fstab"
+    # hibernar para uma partição que já não existe atrasava o arranque
+    rm -f "$ALVO/etc/initramfs-tools/conf.d/resume"
+    # o Timeshift passa a guardar os pontos no disco novo
+    [ -s "$ALVO/etc/timeshift/timeshift.json" ] && \
+        sed -i -E "s/(\"backup_device_uuid\" *: *\")[^\"]*\"/\1$raiz\"/" "$ALVO/etc/timeshift/timeshift.json"
+
+    for d in dev dev/pts proc sys run; do mount --bind "/$d" "$ALVO/$d"; done
+    [ $UEFI = 1 ] && [ -d /sys/firmware/efi/efivars ] && mount --bind /sys/firmware/efi/efivars "$ALVO/sys/firmware/efi/efivars" 2>/dev/null
+    passo "A preparar o arranque (initramfs)…"
+    chroot "$ALVO" update-initramfs -u -k all >"$M/initramfs.log" 2>&1 || echo "  (aviso: o initramfs não se atualizou; veja $M/initramfs.log)"
+    passo "A instalar o GRUB no disco novo…"
+    if [ $UEFI = 1 ]; then
+        chroot "$ALVO" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=CarinaeOS --recheck >"$M/grub.log" 2>&1 \
+            || chroot "$ALVO" grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable >>"$M/grub.log" 2>&1 \
+            || { umount -R "$ALVO"; erro "Não consegui instalar o GRUB: $(tail -1 "$M/grub.log")"; }
+        # também no caminho de reserva (EFI/BOOT/BOOTX64.EFI): arranca mesmo que o firmware esqueça a entrada
+        chroot "$ALVO" grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable >>"$M/grub.log" 2>&1 || true
+    else
+        [ -d "$ALVO/usr/lib/grub/i386-pc" ] || { umount -R "$ALVO"; erro "Esta cópia é de um computador UEFI e este arranca no modo antigo (BIOS): ligue o UEFI na configuração do computador e volte a tentar."; }
+        chroot "$ALVO" grub-install --target=i386-pc "$disco" >"$M/grub.log" 2>&1 || { umount -R "$ALVO"; erro "Não consegui instalar o GRUB: $(tail -1 "$M/grub.log")"; }
+    fi
+    chroot "$ALVO" update-grub >>"$M/grub.log" 2>&1 || echo "  (aviso: o update-grub deu erro; veja $M/grub.log)"
+    sync
+    umount -R "$ALVO" 2>/dev/null
+    echo "@feito" ;;
+
+*)
+    echo "uso: restaurar procurar | discos | senha COPIA | restaurar COPIA DISCO" >&2; exit 2 ;;
+esac

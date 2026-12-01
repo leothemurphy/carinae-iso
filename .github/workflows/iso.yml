@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['VERSAO', 'construir.sh', 'config/**', 'ao-vivo/**', 'sistema/**', 'arte/**', 'auto/**', 'ferramentas/verificar-iso.sh', '.github/workflows/iso.yml']
+    paths: ['VERSAO', 'construir.sh', 'config/**', 'ao-vivo/**', 'sistema/**', 'arte/**', 'auto/**', 'ferramentas/verificar-iso.sh', 'ferramentas/testar-arranque.sh', '.github/workflows/iso.yml']
 
 permissions:
   contents: write
@@ -42,6 +42,18 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get install -y -q xorriso squashfs-tools >/dev/null &&
             ./ferramentas/verificar-iso.sh carinaeos-amd64.hybrid.iso' | tee verificacao.txt
 
+      - name: Arrancar a ISO numa máquina virtual (entra sem senha? X11 e Wayland)
+        if: success() || failure()
+        run: |
+          sudo apt-get update -q >/dev/null
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q qemu-system-x86 xorriso imagemagick socat >/dev/null
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm || true
+          ./ferramentas/testar-arranque.sh carinaeos-amd64.hybrid.iso | tee arranque.txt
+          r=${PIPESTATUS[0]}
+          for f in capturas-vm/*.png; do echo "CAPTURA $f"; base64 -w0 "$f"; echo; done
+          exit $r
+
       - name: Registo da construção (em caso de erro)
         if: failure()
         run: |
@@ -53,6 +65,7 @@ jobs:
           V=$(head -1 VERSAO | tr -d ' \n')
           N=CarinaeOS-$V-amd64.iso
           mv carinaeos-amd64.hybrid.iso $N
+          rm -rf capturas-vm
           sha256sum $N > $N.sha256
           split -b 1900M -d $N $N.parte
           ls -lh
@@ -67,7 +80,7 @@ jobs:
           [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && TAG=$TAG-teste-$GITHUB_RUN_NUMBER
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true     # a mesma versão, montada de novo
           gh release create "$TAG" --title "CarinaeOS $V$([ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && echo " (teste $GITHUB_RUN_NUMBER)")" \
-            --prerelease --notes-file notas-da-versao.md $N.parte* $N.sha256 verificacao.txt
+            --prerelease --notes-file notas-da-versao.md $N.parte* $N.sha256 verificacao.txt arranque.txt
 
       - name: Deixar só a versão atual
         if: github.event_name == 'push'

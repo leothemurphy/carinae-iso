@@ -2,11 +2,13 @@
 # CarinaeOS - abre a ISO montada e confirma que ficou IGUAL ao PC de referência:
 #  1) cada ficheiro de sistema/ está na ISO, igual (os de ao-vivo/ e os poucos que a ISO muda de propósito
 #     comparam-se com o que devem ser);
-#  2) todos os pacotes da lista estão instalados;
+#  2) os pacotes são os do PC: nenhum em falta e NENHUM A MAIS com programas ou arranques próprios
+#     (era assim que entravam o Discover, o Spectacle, o KWallet… que o PC não tem);
 #  3) nenhum desenho antigo da estrela ficou (ferramentas/estrela-antiga.md5);
 #  4) identidade CarinaeOS e sessão ao vivo com a sessão do CarinaeOS.
 # Corre como root num Debian com xorriso e squashfs-tools:   ./ferramentas/verificar-iso.sh carinaeos.iso
 set -u
+export LC_ALL=C
 ISO=$1
 A=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
@@ -18,7 +20,7 @@ printf '%s\n' usr/local usr/share/carinaeos usr/lib/carinaeos usr/share/icons us
   usr/share/xdg-desktop-portal usr/share/polkit-1 usr/share/color-schemes usr/share/Kvantum usr/share/images \
   usr/share/desktop-base usr/share/doc/carinaeos usr/share/dbus-1 usr/share/gnome-background-properties \
   usr/lib/systemd usr/lib/udev usr/lib/live usr/lib/os-release usr/lib/modules-load.d usr/lib/sysctl.d usr/lib/tmpfiles.d \
-  etc opt var/lib/dpkg/status > "$T/pastas"
+  etc opt var/lib/dpkg/status var/lib/dpkg/info > "$T/pastas"
 unsquashfs -n -d "$T/r" -ef "$T/pastas" "$T/fs.sqfs" >/dev/null 2>&1 || { echo "ERRO: não abri o squashfs"; exit 1; }
 rm -f "$T/fs.sqfs"
 R="$T/r"
@@ -59,6 +61,26 @@ for p in $lista libwlroots-0.19; do
 done
 if [ -n "$sem" ]; then echo "  NÃO INSTALADOS:$sem"; erros=1; else echo "  todos os $(echo $lista | wc -w) pacotes da lista + wlroots 0.19: instalados"; fi
 
+echo "== 2b) os mesmos pacotes do PC, nos dois sentidos"
+nao_ha="$R/usr/share/doc/carinaeos/pacotes-do-pc-que-a-iso-nao-tem.txt"
+faltam_pc=$(comm -23 <(sort -u "$A/config/pc/pacotes-pc.txt") "$T/instalados" | comm -23 - <(sort -u "$nao_ha" 2>/dev/null))
+if [ -n "$faltam_pc" ]; then echo "  PACOTES DO PC QUE FALTAM:"; echo "$faltam_pc" | fmt -w 110 | sed 's/^/    /'; erros=1
+else echo "  todos os $(wc -l < "$A/config/pc/pacotes-pc.txt") pacotes do PC: instalados ($(grep -c . "$nao_ha" 2>/dev/null || echo 0) não existem no Debian 13: $(tr '\n' ' ' < "$nao_ha" 2>/dev/null))"; fi
+# a mais: só o que a sessão ao vivo e o instalador precisam. Um pacote a mais que traga um programa
+# (usr/share/applications) ou um arranque automático (etc/xdg/autostart) é erro, tal como qualquer KDE/GNOME.
+comm -13 "$A/config/pc/instalados-no-pc.txt" "$T/instalados" > "$T/a-mais"
+PERMITIDOS='^(live-|calamares|user-setup|sudo$|grub|shim|efibootmgr|os-prober|mokutil|linux-image|firmware-)'
+DESKTOPS='^(plasma|kde-|kwin|kwallet|kinfocenter|kmenuedit|systemsettings|discover|spectacle|kde-spectacle|gnome-shell|gnome-session|gnome-control|nautilus|evolution$|xterm$|konsole|dolphin)'
+mais_apps=""
+while read -r p; do
+  [[ $p =~ $PERMITIDOS ]] && continue
+  if [[ $p =~ $DESKTOPS ]] || grep -qE '^/(usr/share/applications/[^/]+\.desktop|etc/xdg/autostart/)' "$R/var/lib/dpkg/info/$p.list" "$R/var/lib/dpkg/info/$p:amd64.list" 2>/dev/null; then
+    mais_apps="$mais_apps $p"
+  fi
+done < "$T/a-mais"
+echo "  pacotes a mais que o PC: $(wc -l < "$T/a-mais") (bibliotecas e o que a sessão ao vivo/instalador precisam)"
+if [ -n "$mais_apps" ]; then echo "  PROGRAMAS A MAIS QUE O PC NÃO TEM:$mais_apps"; erros=1; else echo "  nenhum programa nem arranque a mais que o PC"; fi
+
 echo "== 3) nada da estrela antiga"
 achou=$(find "$R/usr" "$R/etc" -type f \( -name '*.svg' -o -name '*.png' \) -exec md5sum {} + 2>/dev/null | awk '{print $1}' | sort -u | comm -12 - <(awk '{print $1}' "$A/ferramentas/estrela-antiga.md5" | sort -u))
 if [ -n "$achou" ]; then
@@ -69,7 +91,8 @@ cmp -s "$R/usr/share/icons/hicolor/scalable/apps/carinaeos-estrela.svg" "$A/sist
 
 echo "== 4) identidade e sessão ao vivo"
 grep -q '^NAME="CarinaeOS"' "$R/usr/lib/os-release" && echo "  os-release: CarinaeOS" || { echo "  ERRO: os-release"; erros=1; }
-grep -q 'Session=carinae.desktop' "$R/usr/lib/live/config/2100-carinaeos-ao-vivo" && echo "  sessão ao vivo: CarinaeOS" || { echo "  ERRO: sessão ao vivo"; erros=1; }
+grep -q 'SESSAO=carinae.desktop' "$R/usr/lib/carinaeos/ao-vivo" && echo "  sessão ao vivo: CarinaeOS" || { echo "  ERRO: sessão ao vivo"; erros=1; }
+[ -L "$R/etc/systemd/system/multi-user.target.wants/carinaeos-ao-vivo.service" ] && echo "  entrada sem senha na sessão ao vivo: ligada" || { echo "  ERRO: o carinaeos-ao-vivo não está ligado"; erros=1; }
 ls "$R/usr/share/xsessions" "$R/usr/share/wayland-sessions" 2>/dev/null | grep '\.desktop$' | tr '\n' ' ' | sed 's/^/  sessões: /'; echo
 [ -f "$R/usr/share/wallpapers/CarinaeOS-Lago/contents/images/2560x1440.jpg" ] && echo "  papel Lago: sim" || { echo "  ERRO: falta o papel Lago"; erros=1; }
 grep -q 'papelClaro": "Lago"' "$R/etc/skel/.config/carinaeos/aparencia.json" && echo "  utilizadores novos: tema claro com o Lago" || { echo "  ERRO: skel"; erros=1; }

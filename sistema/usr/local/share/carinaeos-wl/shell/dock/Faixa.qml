@@ -1,7 +1,7 @@
 /*
     CarinaeOS — a faixa do lançador: um painel à direita do ecrã com
       · a pesquisa;
-      · "Recentes": o último aplicativo instalado (com a marca "Novo", até ser aberto) e os usados há pouco;
+      · "Recentes": o último aplicativo instalado (com a marca "Novo", até ser aberto) e os abertos há pouco (pela hora);
       · todos os aplicativos numa grelha de ícones grandes, pela ordem que a pessoa escolher;
       · grupos (um ícone com vários dentro), que se abrem num cartão pequeno.
     Organizar: botão ao lado da pesquisa (ou carregar e segurar um ícone). Arrastar muda a ordem; largar um
@@ -96,7 +96,9 @@ Item {
     readonly property var recentes: {
         const r = [];
         if (fx.novo) r.push({ tipo: "a", id: "a:" + fx.novo.chave, app: fx.novo, novo: true });
-        for (const k of (fx.lp.usados || [])) {
+        // pela hora a que foram abertos (os "mais usados" só servem enquanto a hora ainda não chegou)
+        const h = (fx.lp.recentesHora && fx.lp.recentesHora.length > 0) ? fx.lp.recentesHora : (fx.lp.usados || []);
+        for (const k of h) {
             if (r.length >= fx.colunas) break;
             const a = fx.porChave[k];
             if (a && !(fx.novo && a.chave === fx.novo.chave)) r.push({ tipo: "a", id: "a:" + k, app: a, novo: false });

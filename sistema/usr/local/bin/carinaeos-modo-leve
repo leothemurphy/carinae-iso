@@ -63,6 +63,12 @@ escolher_picom() {
         sed -e 's/^\( *shadow *= *\)true/\1false/' -e 's/^\( *fading *= *\)true/\1false/' \
             -e 's/^\( *corner-radius *= *\).*/\10;/' -e 's/^\( *vsync *= *\)true/\1false/' \
             -e '/^ *backend *=/d' "$base" > "$conf.novo" 2>/dev/null && mv -f "$conf.novo" "$conf" || conf=$base
+        # máquina virtual: o ecrã virtual não avisa bem que partes mudaram, e com o "use-damage" ficavam
+        # zonas pretas que só voltavam ao passar uma janela por cima. Redesenha-se o ecrã inteiro.
+        if [ -n "$virt" ] && [ "$conf" != "$base" ]; then
+            sed -i -e 's/^\( *use-damage *= *\).*/\1false;/' "$conf"
+            grep -q '^ *use-damage' "$conf" || echo 'use-damage = false;' >> "$conf"
+        fi
     fi
 }
 

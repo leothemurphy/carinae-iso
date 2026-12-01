@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=xdg-user-dirs-kde
+Exec=true
+Hidden=true
+X-CarinaeOS-Limpeza=1

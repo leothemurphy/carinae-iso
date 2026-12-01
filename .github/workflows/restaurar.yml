@@ -1,0 +1,20 @@
+name: Restaurar uma cópia
+on:
+  push:
+    paths:
+      - sistema/usr/lib/carinaeos/restaurar
+      - ferramentas/testes/testar-restaurar.sh
+      - .github/workflows/restaurar.yml
+  workflow_dispatch:
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            sistema/usr/lib/carinaeos
+            ferramentas/testes
+          sparse-checkout-cone-mode: false
+      - run: sudo apt-get install -y -q zstd gnupg dosfstools >/dev/null
+      - run: sudo bash ferramentas/testes/testar-restaurar.sh

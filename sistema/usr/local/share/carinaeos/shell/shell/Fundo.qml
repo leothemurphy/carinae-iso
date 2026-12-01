@@ -106,6 +106,56 @@ Window {
             else if ((Sistema.shell || {}).cliqueMesa === "esconder") Sistema.alternarMesa()
         }
     }
+    // sessão ao vivo (a ISO): "Instalar o CarinaeOS" na área de trabalho do ecrã principal.
+    // Só aparece com ~/.config/carinaeos/ao-vivo a dizer "sim" (escrito pelo carinaeos-ao-vivo, que só corre
+    // da ISO); no sistema instalado nunca aparece.
+    readonly property bool aoVivo: principal && (Sistema.lerTexto(Sistema.casa + "/.config/carinaeos/ao-vivo") || "").trim() === "sim"
+    // os dois atalhos da sessão ao vivo: instalar, e restaurar uma cópia guardada nas Atualizações
+    Column {
+        visible: fundo.aoVivo
+        x: 28; y: 72
+        spacing: 14
+        Repeater {
+            model: [
+                { nome: "Instalar o CarinaeOS", icone: "carinaeos", cmd: "command -v install-debian >/dev/null && exec install-debian || exec pkexec calamares" },
+                { nome: "Restaurar uma cópia", icone: "document-revert", cmd: "exec carinaeos-restaurar" }
+            ]
+            delegate: Item {
+                required property var modelData
+                width: 120; height: 128
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 14
+                    color: rato.containsMouse ? Qt.rgba(1, 1, 1, 0.18) : "transparent"
+                    border.width: rato.containsMouse ? 1 : 0; border.color: Qt.rgba(1, 1, 1, 0.35)
+                }
+                C.Icon {
+                    id: icone
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 10; width: 72; height: 72
+                    source: modelData.icone
+                    fallback: "system-software-install"
+                }
+                Text {
+                    anchors.top: icone.bottom; anchors.topMargin: 6
+                    width: parent.width - 8; anchors.horizontalCenter: parent.horizontalCenter
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: modelData.nome
+                    color: "white"; font.pixelSize: 13; font.bold: true
+                    style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.55)
+                }
+                MouseArea {
+                    id: rato
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Sistema.executar(modelData.cmd)
+                }
+            }
+        }
+    }
+
     C.Menu {
         id: menu
         visualParent: fundo.contentItem

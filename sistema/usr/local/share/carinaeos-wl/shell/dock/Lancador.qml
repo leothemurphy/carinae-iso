@@ -78,9 +78,7 @@ Kicker.DashboardWindow {
         formCartao.z = lp.modoFaixa ? 205 : 50;
     }
     function pedirNovos(): void {
-        lp.lerNovos.connectSource("find /usr/share/applications /usr/local/share/applications \"$HOME/.local/share/applications\" "
-            + "/var/lib/flatpak/exports/share/applications \"$HOME/.local/share/flatpak/exports/share/applications\" "
-            + "-name '*.desktop' -mtime -30 -newer /usr/lib/carinaeos/.base -printf '%T@ %f\\n' 2>/dev/null | sort -rn | cut -d' ' -f2 | head -24 #" + Date.now());
+        lp.lerNovos.connectSource("carinaeos-apps-novas #" + Date.now());
     }
 
     // ---- estado -----------------------------------------------------------------
@@ -183,6 +181,7 @@ Kicker.DashboardWindow {
     }
     property var usados: []           // chaves dos mais usados
     property var novos: []            // chaves dos instalados nos ultimos 14 dias (mais recentes primeiro)
+    property var recentesHora: []     // chaves dos abertos há pouco, pela hora (carinaeos-apps-novas)
     property var deck: []             // [{ nome, icone, cmd } | { app: chave }]
     property string vista: "inicio"   // inicio | todos | favoritos | usados | deck | cat
     property int catAtual: -1
@@ -485,10 +484,17 @@ Kicker.DashboardWindow {
         connectedSources: []
         onNewData: (fonte, dados) => {
             disconnectSource(fonte);
+            // "N app.desktop": instalado há pouco (desde que o CarinaeOS o viu pela 1.ª vez, e ainda não usado)
+            // "R app.desktop": aberto há pouco (do mais recente para o mais antigo)
             const l = (dados["stdout"] || "").split("\n").map(x => x.trim()).filter(x => x.endsWith(".desktop"));
-            const r = [];
-            for (const c of l) if (r.indexOf(c) === -1) r.push(c);
+            const r = [], h = [];
+            for (const x of l) {
+                const c = x.substring(2);
+                if (x.startsWith("N ") && r.indexOf(c) === -1) r.push(c);
+                else if (x.startsWith("R ") && h.indexOf(c) === -1) h.push(c);
+            }
             lp.novos = r;
+            lp.recentesHora = h;
         }
     }
     readonly property P5Support.DataSource lerDeck: P5Support.DataSource {
@@ -974,9 +980,7 @@ Kicker.DashboardWindow {
                 lp.lerDescricoes.connectSource("carinaeos-descricoes #" + Date.now());
                 // apanha os aplicativos acabados de instalar (o menu do Plasma nem sempre se atualiza sozinho)
                 Qt.callLater(() => lp.raiz.refresh());
-                lp.lerNovos.connectSource("find /usr/share/applications /usr/local/share/applications \"$HOME/.local/share/applications\" "
-                    + "/var/lib/flatpak/exports/share/applications \"$HOME/.local/share/flatpak/exports/share/applications\" "
-                    + "-name '*.desktop' -mtime -30 -newer /usr/lib/carinaeos/.base -printf '%T@ %f\\n' 2>/dev/null | sort -rn | cut -d' ' -f2 | head -24 #" + Date.now());
+                lp.lerNovos.connectSource("carinaeos-apps-novas #" + Date.now());
             }
             // o cadeado é verificado sempre: é uma proteção, não uma cache
             lp.lerEstadoCadeado();

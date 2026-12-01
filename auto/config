@@ -14,7 +14,7 @@ lb config noauto \
   --bootloaders "grub-efi,syslinux" \
   --debian-installer none \
   --firmware-binary false --firmware-chroot false \
-  --apt-recommends true \
+  --apt-recommends false \
   --linux-flavours amd64 \
   --memtest none \
   --iso-application "CarinaeOS" \

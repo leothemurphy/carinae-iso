@@ -4,6 +4,7 @@
 # os programas pessoais) + as bibliotecas de execução dos "-dev" + o que só a ISO precisa.
 #     bash ferramentas/pacotes.sh /caminho/varredura.tar.gz
 set -e
+export LC_ALL=C
 A=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf $T' EXIT
 tar xzf "$1" -C $T v/pacotes.txt v/pacotes-manuais.txt
@@ -14,7 +15,7 @@ for d in $(grep -E -- '-dev$' $T/v/pacotes-manuais.txt); do grep -E "^${d%-dev}[
 { echo "# CarinaeOS - os pacotes do sistema: os mesmos que estão no PC de referência (gerado por"
   echo "# ferramentas/pacotes.sh a partir da varredura), mais o que só a ISO precisa (sessão ao vivo e instalador)."
   echo; echo "# ---- só a ISO ----"
-  echo "live-boot live-config live-config-systemd calamares calamares-settings-debian"
+  echo "live-boot live-config live-config-systemd user-setup sudo live-tools calamares calamares-settings-debian"
   echo "firefox-esr firefox-esr-l10n-pt-br breeze-cursor-theme"
   echo; echo "# ---- a base gráfica (no PC vieram como dependências; aqui ficam explícitas) ----"
   echo "xserver-xorg xserver-xorg-input-all xserver-xorg-video-all x11-xkb-utils xinit xdg-desktop-portal"
@@ -25,3 +26,10 @@ for d in $(grep -E -- '-dev$' $T/v/pacotes-manuais.txt); do grep -E "^${d%-dev}[
   echo; echo "# ---- como no PC ----"
   sort -u $T/l | grep -vE "$EXC" | fmt -w 110; } > "$A/config/package-lists/carinaeos.list.chroot"
 echo "lista refeita: $(sort -u $T/l | wc -l) pacotes"
+# TODOS os pacotes instalados no PC (não só os escolhidos à mão), com as mesmas exclusões: a ISO instala
+# exatamente estes, sem os "recomendados" do Debian (era por aí que entravam o Discover, o Spectacle, o
+# KWallet… que o PC não tem). O hook 0200-pacotes-pc instala-os; o verificar-iso compara nos dois sentidos.
+mkdir -p "$A/config/pc"
+awk -F'\t' '$3 ~ /^ii/ {print $1}' $T/v/pacotes.txt | grep -v ':i386$' | sed 's/:amd64$//' | sort -u > "$A/config/pc/instalados-no-pc.txt"
+grep -vE "$EXC" "$A/config/pc/instalados-no-pc.txt" > "$A/config/pc/pacotes-pc.txt"
+echo "pacotes do PC para a ISO: $(wc -l < "$A/config/pc/pacotes-pc.txt") (de $(wc -l < "$A/config/pc/instalados-no-pc.txt") instalados no PC)"

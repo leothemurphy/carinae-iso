@@ -1,0 +1,203 @@
+#!/usr/bin/python3
+"""CarinaeOS — portal de "Abrir/Salvar" (org.freedesktop.impl.portal.FileChooser).
+
+Quando um programa (Chrome, Claude, Electron, apps GTK…) pede uma janela para abrir ou salvar ficheiros, o
+xdg-desktop-portal (a peça normal do Linux) passa o pedido para aqui, e daqui abre-se o Documentos no modo
+"escolher". O que se escolher volta para o programa. Fechar a janela = cancelar.
+
+Só corre quando um programa pede (o D-Bus arranca-o) e sai sozinho depois de 2 minutos sem pedidos.
+Registo: ~/.cache/carinaeos/portal.log
+"""
+import json
+import os
+import signal
+import sys
+import tempfile
+import time
+
+import dbus
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+NOME = 'org.freedesktop.impl.portal.desktop.carinaeos'
+CAMINHO = '/org/freedesktop/portal/desktop'
+IFACE = 'org.freedesktop.impl.portal.FileChooser'
+PEDIDO = 'org.freedesktop.impl.portal.Request'
+DOCUMENTOS = os.environ.get('CARINAEOS_PORTAL_DOCUMENTOS') or '/usr/local/share/carinaeos/arquivos/arquivos.py'
+REGISTO = os.path.join(os.path.expanduser('~'), '.cache/carinaeos/portal.log')
+SAIR_APOS = 120     # segundos sem pedidos
+
+
+def reg(texto):
+    try:
+        os.makedirs(os.path.dirname(REGISTO), exist_ok=True)
+        if os.path.exists(REGISTO) and os.path.getsize(REGISTO) > 200000:
+            os.replace(REGISTO, REGISTO + '.anterior')
+        with open(REGISTO, 'a', encoding='utf-8') as f:
+            f.write('%s %s\n' % (time.strftime('%d/%m %H:%M:%S'), texto))
+    except OSError:
+        pass
+
+
+def bytes_para_texto(v):
+    """As pastas chegam como bytes terminados em zero (ay)."""
+    try:
+        b = bytes(bytearray(int(x) for x in v))
+    except (TypeError, ValueError):
+        return ''
+    return b.rstrip(b'\0').decode('utf-8', 'surrogateescape')
+
+
+def filtro_para_json(f):
+    return [str(f[0]), [[int(t), str(p)] for t, p in f[1]]]
+
+
+def filtro_para_dbus(f):
+    return dbus.Struct((f[0], dbus.Array([dbus.Struct((dbus.UInt32(t), p), signature='us') for t, p in f[1]],
+                                          signature='(us)')), signature='sa(us)')
+
+
+class Pedido(dbus.service.Object):
+    """O objeto do pedido: o programa pode cancelá-lo (Close) antes de se escolher."""
+
+    def __init__(self, bus, caminho, portal):
+        super().__init__(bus, caminho)
+        self.proc = None
+        self.portal = portal
+
+    @dbus.service.method(PEDIDO, in_signature='', out_signature='')
+    def Close(self):
+        reg('o programa cancelou o pedido')
+        if self.proc:
+            try:
+                os.kill(self.proc, signal.SIGTERM)
+            except OSError:
+                pass
+
+
+class Portal(dbus.service.Object):
+    def __init__(self, bus):
+        super().__init__(bus, CAMINHO)
+        self.bus = bus
+        self.ativos = 0
+        self.ultimo = time.monotonic()
+        GLib.timeout_add_seconds(30, self._talvez_sair)
+
+    def _talvez_sair(self):
+        if self.ativos == 0 and time.monotonic() - self.ultimo > SAIR_APOS:
+            reg('sem pedidos: a sair')
+            ciclo.quit()
+            return False
+        return True
+
+    # ---- versão (o xdg-desktop-portal pergunta) ------------------------------------------------------
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature='ss', out_signature='v')
+    def Get(self, iface, prop):
+        if iface == IFACE and prop == 'version':
+            return dbus.UInt32(4)
+        raise dbus.exceptions.DBusException('propriedade desconhecida', name='org.freedesktop.DBus.Error.UnknownProperty')
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature='s', out_signature='a{sv}')
+    def GetAll(self, iface):
+        return dbus.Dictionary({'version': dbus.UInt32(4)} if iface == IFACE else {}, signature='sv')
+
+    # ---- os três pedidos ---------------------------------------------------------------------------
+    @dbus.service.method(IFACE, in_signature='osssa{sv}', out_signature='ua{sv}', async_callbacks=('ok', 'erro'))
+    def OpenFile(self, handle, app_id, parent, titulo, opcoes, ok, erro):
+        self._pedir('abrir', handle, app_id, titulo, opcoes, ok)
+
+    @dbus.service.method(IFACE, in_signature='osssa{sv}', out_signature='ua{sv}', async_callbacks=('ok', 'erro'))
+    def SaveFile(self, handle, app_id, parent, titulo, opcoes, ok, erro):
+        self._pedir('salvar', handle, app_id, titulo, opcoes, ok)
+
+    @dbus.service.method(IFACE, in_signature='osssa{sv}', out_signature='ua{sv}', async_callbacks=('ok', 'erro'))
+    def SaveFiles(self, handle, app_id, parent, titulo, opcoes, ok, erro):
+        self._pedir('salvar-varios', handle, app_id, titulo, opcoes, ok)
+
+    def _pedir(self, modo, handle, app_id, titulo, opcoes, ok):
+        self.ultimo = time.monotonic()
+        filtros = [filtro_para_json(f) for f in opcoes.get('filters', [])]
+        filtro = 0
+        if 'current_filter' in opcoes:
+            atual = filtro_para_json(opcoes['current_filter'])
+            if atual in filtros:
+                filtro = filtros.index(atual)
+            else:
+                filtros.insert(0, atual)
+        pasta = bytes_para_texto(opcoes['current_folder']) if 'current_folder' in opcoes else ''
+        nome = str(opcoes.get('current_name', ''))
+        if 'current_file' in opcoes:
+            f = bytes_para_texto(opcoes['current_file'])
+            if f:
+                pasta, nome = os.path.dirname(f), os.path.basename(f)
+        fd, resposta = tempfile.mkstemp(prefix='carinaeos-portal-', suffix='.json')
+        os.close(fd)
+        os.unlink(resposta)
+        pedido = dict(modo=modo, titulo=str(titulo), botao=str(opcoes.get('accept_label', '')).replace('_', ''),
+                      multiplos=bool(opcoes.get('multiple', False)), pastas=bool(opcoes.get('directory', False)),
+                      filtros=filtros, filtro=filtro, pasta=pasta, nome=nome,
+                      ficheiros=[bytes_para_texto(x) for x in opcoes.get('files', [])], resposta=resposta)
+        reg('%s pedido por %s: %s' % (modo, app_id or '?', json.dumps({k: v for k, v in pedido.items()
+                                                                        if k not in ('filtros', 'resposta')},
+                                                                       ensure_ascii=False)))
+        objeto = None
+        try:
+            objeto = Pedido(self.bus, handle, self)
+        except Exception as e:      # noqa: BLE001 — o mesmo caminho já registado: segue sem o Close
+            reg('sem objeto do pedido (%s)' % e)
+        env = dict(os.environ, CARINAEOS_ESCOLHER=json.dumps(pedido))
+        try:
+            pid, _, _, _ = GLib.spawn_async([sys.executable if DOCUMENTOS.endswith('.py') else DOCUMENTOS]
+                                            + ([DOCUMENTOS] if DOCUMENTOS.endswith('.py') else []),
+                                            envp=['%s=%s' % kv for kv in env.items()],
+                                            flags=GLib.SpawnFlags.DO_NOT_REAP_CHILD)
+        except GLib.Error as e:
+            reg('não consegui abrir o Documentos: %s' % e)
+            self._libertar(objeto)
+            ok(dbus.UInt32(2), dbus.Dictionary({}, signature='sv'))
+            return
+        if objeto:
+            objeto.proc = pid
+        self.ativos += 1
+
+        def acabou(pid_, estado):
+            GLib.spawn_close_pid(pid_)
+            self.ativos -= 1
+            self.ultimo = time.monotonic()
+            self._libertar(objeto)
+            try:
+                with open(resposta, encoding='utf-8') as f:
+                    r = json.load(f)
+                os.unlink(resposta)
+            except (OSError, ValueError):
+                reg('cancelado (estado %s)' % estado)
+                ok(dbus.UInt32(1), dbus.Dictionary({}, signature='sv'))
+                return
+            uris = [str(u) for u in r.get('uris', [])]
+            resultado = {'uris': dbus.Array(uris, signature='s')}
+            i = int(r.get('filtro', 0))
+            if 0 <= i < len(filtros):
+                resultado['current_filter'] = filtro_para_dbus(filtros[i])
+            reg('escolhido: %s' % ' '.join(uris))
+            ok(dbus.UInt32(0), dbus.Dictionary(resultado, signature='sv'))
+
+        GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid, acabou)
+
+    @staticmethod
+    def _libertar(objeto):
+        if objeto:
+            try:
+                objeto.remove_from_connection()
+            except Exception:      # noqa: BLE001
+                pass
+
+
+if __name__ == '__main__':
+    DBusGMainLoop(set_as_default=True)
+    sessao = dbus.SessionBus()
+    portal = Portal(sessao)
+    nome = dbus.service.BusName(NOME, sessao, do_not_queue=True)
+    reg('pronto')
+    ciclo = GLib.MainLoop()
+    ciclo.run()

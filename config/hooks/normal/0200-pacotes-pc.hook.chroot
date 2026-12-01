@@ -1,0 +1,27 @@
+#!/bin/sh
+# CarinaeOS - instala os MESMOS pacotes que estão no PC de referência (config/pc/pacotes-pc.txt, feito pelo
+# ferramentas/pacotes.sh), sem os "recomendados" do Debian: a ISO fica com o que o PC tem, nem mais nem menos.
+# Os que o Debian 13 não tem (vinham de outros repositórios) ficam registados e não param a construção.
+set -e
+L=/usr/share/carinaeos/iso/pacotes-pc.txt
+[ -f "$L" ] || { echo "falta $L"; exit 1; }
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+: > /tmp/pc-ha; : > /tmp/pc-nao-ha
+for p in $(cat "$L"); do
+    if apt-cache policy "$p" 2>/dev/null | grep -q 'Candidate: [^(]'; then echo "$p" >> /tmp/pc-ha; else echo "$p" >> /tmp/pc-nao-ha; fi
+done
+echo "pacotes do PC: $(wc -l < /tmp/pc-ha) para instalar, $(wc -l < /tmp/pc-nao-ha) que o Debian 13 não tem:"
+tr '\n' ' ' < /tmp/pc-nao-ha; echo
+if ! apt-get install -y -q --no-install-recommends $(cat /tmp/pc-ha); then
+    # algum não se entende com os outros: um a um, para saber qual (e instalar os restantes)
+    echo "!! a instalação em bloco falhou: a instalar um a um"
+    for p in $(cat /tmp/pc-ha); do
+        apt-get install -y -q --no-install-recommends "$p" >/dev/null 2>&1 || echo "  não instalado: $p"
+    done
+fi
+apt-mark manual $(cat /tmp/pc-ha) >/dev/null 2>&1 || true
+mkdir -p /usr/share/doc/carinaeos
+cp /tmp/pc-nao-ha /usr/share/doc/carinaeos/pacotes-do-pc-que-a-iso-nao-tem.txt
+rm -rf /usr/share/carinaeos/iso /tmp/pc-ha /tmp/pc-nao-ha
+apt-get clean
