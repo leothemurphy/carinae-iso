@@ -1,0 +1,8 @@
+#%PAM-1.0
+# CarinaeOS: o convidado (sessão sem rastro) só entra pela tela de entrada
+auth requisite pam_succeed_if.so user != convidado quiet
+auth		include		su
+account		include		su
+password	include		su
+session		optional	pam_keyinit.so force revoke
+session		include		su

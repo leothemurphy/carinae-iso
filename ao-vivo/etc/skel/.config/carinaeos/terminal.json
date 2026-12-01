@@ -1,0 +1,33 @@
+{
+ "tema": "orbita",
+ "fonte": "Hack",
+ "tamanho": 11,
+ "opacidade": 92,
+ "cursor": "bloco",
+ "margem": 12,
+ "paleta": {
+  "fundo": "#0d1324",
+  "texto": "#dbe6ff",
+  "cursor": "#37d3c6",
+  "cores": [
+   "#1d2640",
+   "#ff6b81",
+   "#5ce0a0",
+   "#ffc66d",
+   "#4f8dff",
+   "#7a5cff",
+   "#37d3c6",
+   "#c9d6f5"
+  ],
+  "fortes": [
+   "#46557a",
+   "#ff94a5",
+   "#8eedc0",
+   "#ffd99e",
+   "#82aeff",
+   "#a28cff",
+   "#72e3da",
+   "#ffffff"
+  ]
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "CarinaeOS-Amanhecer",
+  "Name": "Amanhecer nos Alpes",
+  "Authors": [
+   {
+    "Name": "CarinaeOS"
+   }
+  ],
+  "License": "CC-BY-SA-4.0"
+ }
+}

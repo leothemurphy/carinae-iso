@@ -1,0 +1,12 @@
+# CarinaeOS — bloqueia durante 1 hora quem errar a senha do SSH 5 vezes em 10 minutos
+[DEFAULT]
+backend = systemd
+banaction = nftables-multiport
+banaction_allports = nftables-allports
+ignoreip = 127.0.0.1/8 ::1
+
+[sshd]
+enabled = true
+maxretry = 5
+findtime = 10m
+bantime = 1h

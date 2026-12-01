@@ -1,0 +1,15 @@
+#!/bin/sh
+# CarinaeOS — o ecrã de entrada (SDDM) no monitor certo. Corre antes do ecrã de entrada aparecer.
+# Faz primeiro o que o SDDM já fazia (o Xsetup dele); depois, SÓ no arranque "Wayland (nouveau)", põe o
+# monitor HDMI como principal (com o nouveau o primeiro monitor da placa é o DVI) e o outro à direita.
+[ -x /usr/share/sddm/scripts/Xsetup ] && /usr/share/sddm/scripts/Xsetup
+grep -qw carinaeos.nouveau /proc/cmdline || exit 0
+command -v xrandr >/dev/null || exit 0
+ligados=$(xrandr --query | awk '/ connected/{print $1}')
+p=$(echo "$ligados" | grep -m1 '^HDMI')
+[ -n "$p" ] || exit 0
+xrandr --output "$p" --auto --primary
+for o in $ligados; do
+    [ "$o" = "$p" ] || xrandr --output "$o" --auto --right-of "$p"
+done
+exit 0

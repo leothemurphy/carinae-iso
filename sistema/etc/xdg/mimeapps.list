@@ -1,0 +1,24 @@
+[Default Applications]
+application/x-deb=carinaeos-instalar.desktop
+application/vnd.debian.binary-package=carinaeos-instalar.desktop
+application/vnd.flatpak.repo=carinaeos-instalar.desktop
+application/vnd.flatpak=carinaeos-instalar.desktop
+application/vnd.flatpak.ref=carinaeos-instalar.desktop
+application/x-ms-dos-executable=carinaeos-exe.desktop
+application/x-msdownload=carinaeos-exe.desktop
+application/x-msi=carinaeos-exe.desktop
+application/vnd.microsoft.portable-executable=carinaeos-exe.desktop
+application/x-ms-ne-executable=carinaeos-exe.desktop
+application/vnd.appimage=carinaeos-appimage.desktop
+application/x-iso9660-appimage=carinaeos-appimage.desktop
+application/x-appimage=carinaeos-appimage.desktop
+application/x-carinaeos-pasta-trancada=carinaeos-desbloquear.desktop
+application/x-carinaeos-trancado=carinaeos-desbloquear.desktop
+
+[Added Associations]
+application/x-ms-dos-executable=carinaeos-exe.desktop
+application/x-msdownload=carinaeos-exe.desktop
+application/x-msi=carinaeos-exe.desktop
+application/vnd.microsoft.portable-executable=carinaeos-exe.desktop
+application/x-ms-ne-executable=carinaeos-exe.desktop
+application/vnd.appimage=carinaeos-appimage.desktop

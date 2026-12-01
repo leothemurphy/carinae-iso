@@ -1,0 +1,19 @@
+// CarinaeOS — a sessão sem rastro (convidado) não pode pedir poderes de administrador nem mexer no sistema.
+// Pode: ligar-se a redes, desligar/reiniciar/suspender, usar as suas pens USB.
+polkit.addRule(function (acao, quem) {
+    if (quem.user !== "convidado") return polkit.Result.NOT_HANDLED;
+    var pode = [
+        "org.freedesktop.NetworkManager.network-control",
+        "org.freedesktop.NetworkManager.wifi.scan",
+        "org.freedesktop.NetworkManager.enable-disable-wifi",
+        "org.freedesktop.login1.power-off",
+        "org.freedesktop.login1.reboot",
+        "org.freedesktop.login1.suspend",
+        "org.freedesktop.login1.hibernate",
+        "org.freedesktop.udisks2.filesystem-mount",
+        "org.freedesktop.udisks2.eject-media",
+        "org.freedesktop.udisks2.power-off-drive"
+    ];
+    if (pode.indexOf(acao.id) >= 0 && quem.local && quem.active) return polkit.Result.YES;
+    return polkit.Result.NO;
+});

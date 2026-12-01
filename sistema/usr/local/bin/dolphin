@@ -1,0 +1,3 @@
+#!/bin/sh
+# CarinaeOS: 'dolphin' abre o Carinae Arquivos (o verdadeiro está em /usr/bin/dolphin)
+exec carinaeos-arquivos "$@"

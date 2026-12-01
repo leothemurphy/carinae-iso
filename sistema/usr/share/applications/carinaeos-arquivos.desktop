@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Carinae Arquivos
+GenericName=Gestor de ficheiros
+Comment=Os seus ficheiros, com o visual do Explorador
+Exec=carinaeos-arquivos %u
+Icon=carinaeos-arquivos
+Terminal=false
+Categories=System;FileManager;Qt;
+MimeType=inode/directory;
+StartupWMClass=carinaeos-arquivos

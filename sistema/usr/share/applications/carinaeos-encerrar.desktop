@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Carinae Forçar encerramento
+GenericName=Fechar um aplicativo travado
+Comment=Fechar à força um aplicativo que não responde (Ctrl+Alt+Del)
+Exec=carinaeos-encerrar
+Icon=process-stop
+Categories=System;Utility;
+Keywords=matar;kill;travado;congelado;nao responde;gestor de tarefas;forcar;fechar;
+StartupWMClass=carinaeos-encerrar

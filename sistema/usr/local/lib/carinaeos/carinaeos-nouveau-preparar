@@ -1,0 +1,26 @@
+#!/bin/sh
+# CarinaeOS — corre no arranque SÓ na opção "CarinaeOS – Wayland (nouveau)" do menu (carinaeos.nouveau).
+# O controlador NVIDIA proíbe o nouveau (/etc/modprobe.d); aqui carrega-se à mão, e a configuração do X
+# que manda usar o "nvidia" fica tapada só neste arranque (para o ecrã de entrada aparecer). Nada é
+# gravado: no arranque normal tudo está como antes.
+grep -qw carinaeos.nouveau /proc/cmdline || exit 0
+for f in /etc/X11/xorg.conf /etc/X11/xorg.conf.d/*.conf; do
+    [ -f "$f" ] || continue
+    if grep -qiE '^[[:space:]]*Driver[[:space:]]+"nvidia"' "$f"; then
+        mount --bind /dev/null "$f" && echo "carinaeos-nouveau: tapado neste arranque: $f"
+    fi
+done
+# -C /dev/null: sem ler o /etc/modprobe.d (onde o controlador NVIDIA proíbe o nouveau ou lhe tira o modeset)
+if modprobe -C /dev/null nouveau modeset=1 || modprobe -i nouveau modeset=1; then
+    echo "carinaeos-nouveau: nouveau carregado"
+else
+    echo "carinaeos-nouveau: o nouveau não carregou"
+fi
+# espera a placa aparecer (o ecrã de entrada arranca a seguir)
+for i in $(seq 1 50); do
+    for c in /sys/class/drm/card[0-9]; do
+        [ "$(basename "$(readlink -f "$c/device/driver")")" = nouveau ] && exit 0
+    done
+    sleep 0.1
+done
+exit 0

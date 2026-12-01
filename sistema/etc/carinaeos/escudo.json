@@ -1,0 +1,24 @@
+{
+ "ligado": true,
+ "listas": [
+  {
+   "url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+   "nome": "StevenBlack (a lista padrão do Pi-hole)",
+   "ligada": true
+  },
+  {
+   "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt",
+   "nome": "HaGeZi Pro — mais forte (recomendada por muitos)",
+   "ligada": true
+  }
+ ],
+ "permitidos": [],
+ "bloqueados": [],
+ "regexBloqueio": [],
+ "regexPermitido": [],
+ "servidores": "auto",
+ "servidoresProprios": [],
+ "rede": true,
+ "pausaAte": 0,
+ "atualizarDias": 7
+}

@@ -1,0 +1,13 @@
+#!/bin/sh
+# CarinaeOS - a sessão Wayland (Gravidade-wl) usa a wlroots 0.19, que o Debian 13 ainda não tem: vem do
+# Debian "sid", como no PC de referência. O sid só fica ligado durante esta instalação (com prioridade baixa,
+# para nada mais vir de lá) e depois volta a ficar desligado.
+set -e
+echo 'deb http://deb.debian.org/debian sid main' > /etc/apt/sources.list.d/zz-carinaeos-sid-temporario.list
+printf 'Package: *\nPin: release a=unstable\nPin-Priority: 100\n' > /etc/apt/preferences.d/zz-carinaeos-sid-temporario
+apt-get update -q
+DEBIAN_FRONTEND=noninteractive apt-get install -y -q -t unstable --no-install-recommends libwlroots-0.19 libdisplay-info3
+rm -f /etc/apt/sources.list.d/zz-carinaeos-sid-temporario.list /etc/apt/preferences.d/zz-carinaeos-sid-temporario
+apt-get update -q
+apt-mark manual libwlroots-0.19 libdisplay-info3 >/dev/null
+echo "wlroots: $(dpkg-query -W -f='${Version}' libwlroots-0.19)"

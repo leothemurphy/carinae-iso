@@ -1,0 +1,17 @@
+[Unit]
+Description=CarinaeOS — firewall (só a rede de casa pode usar os serviços deste PC)
+Documentation=file:///etc/carinaeos/firewall.nft
+Wants=network-pre.target
+Before=network-pre.target
+DefaultDependencies=no
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/carinaeos/firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/carinaeos/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet carinaeos_firewall
+
+[Install]
+WantedBy=sysinit.target

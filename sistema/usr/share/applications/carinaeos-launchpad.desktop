@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=CarinaeOS Launchpad
+Comment=Os seus ambientes e aplicativos
+Exec=/usr/bin/carinaeos-launchpad
+Icon=carinaeos-estrela
+Terminal=false
+Categories=System;

@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "CarinaeOS-AuroraBoreal",
+  "Name": "Aurora Boreal",
+  "Authors": [
+   {
+    "Name": "CarinaeOS"
+   }
+  ],
+  "License": "CC-BY-SA-4.0"
+ }
+}

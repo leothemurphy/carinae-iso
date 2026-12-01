@@ -1,0 +1,60 @@
+#!/bin/sh
+# CarinaeOS - verifica que tudo o que veio do PC funciona nesta imagem: cada programa compilado tem as
+# bibliotecas de que precisa, e os módulos de Python que os apps usam existem. Se faltar alguma coisa,
+# a construção da ISO PARA aqui e diz o que falta (assim nunca sai uma ISO com um app partido).
+set -e
+FALTA=/tmp/carinaeos-falta.txt
+: > $FALTA
+for f in $(find /usr/local/bin /usr/local/sbin /usr/local/lib /usr/local/libexec /usr/lib/carinaeos /opt/carinae-* \
+             -type f 2>/dev/null); do
+  head -c 4 "$f" 2>/dev/null | grep -q 'ELF' || continue
+  ldd "$f" 2>/dev/null | awk -v f="$f" '/not found/ {print f ": " $1}' >> $FALTA
+done
+if [ -s $FALTA ]; then
+  echo "ERRO: programas do CarinaeOS sem bibliotecas:"; sort -u $FALTA; exit 1
+fi
+echo "bibliotecas: tudo certo"
+
+# módulos de Python: os que os apps importam no topo (os opcionais, dentro de try, só avisam)
+python3 - <<'EOT'
+import ast, os, sys, importlib.util
+pastas = ['/usr/local/share/carinaeos', '/usr/local/share/carinaeos-wl', '/usr/share/carinaeos', '/usr/lib/carinaeos',
+          '/usr/local/bin', '/usr/bin']
+locais, usados = set(), {}
+for raiz in pastas:
+    for d, _, fs in os.walk(raiz):
+        for n in fs:
+            p = os.path.join(d, n)
+            if n.endswith('.py'):
+                locais.add(n[:-3])
+            try:
+                with open(p, 'rb') as f:
+                    ini = f.read(200)
+                if not (n.endswith('.py') or ini.startswith(b'#!') and b'python' in ini.split(b'\n')[0]):
+                    continue
+                arv = ast.parse(open(p, encoding='utf-8', errors='replace').read())
+            except Exception:
+                continue
+            for no in arv.body:            # só o nível de topo (fora de try/if)
+                nomes = []
+                if isinstance(no, ast.Import):
+                    nomes = [a.name for a in no.names]
+                elif isinstance(no, ast.ImportFrom) and no.module and no.level == 0:
+                    nomes = [no.module]
+                for m in nomes:
+                    usados.setdefault(m.split('.')[0] if not m.startswith('PySide6') else '.'.join(m.split('.')[:2]), set()).add(p)
+sys.path[:0] = list({os.path.dirname(p) for ps in usados.values() for p in ps})
+falta = []
+for m, ps in sorted(usados.items()):
+    if m.split('.')[0] in locais:
+        continue
+    try:
+        ok = importlib.util.find_spec(m) is not None
+    except Exception:
+        ok = False
+    if not ok:
+        falta.append('%s  (usado em %s)' % (m, ', '.join(sorted(ps)[:3])))
+if falta:
+    print('ERRO: módulos de Python em falta:'); print('\n'.join(falta)); sys.exit(1)
+print('python: tudo certo (%d módulos)' % len(usados))
+EOT

@@ -1,0 +1,46 @@
+# CarinaeOS — menu de arranque (o lótus e o nome estão no fundo)
+title-text: ""
+desktop-image: "fundo.png"
+desktop-image-scale-method: "crop"
+desktop-color: "#0c091c"
+terminal-font: "Inter Regular 16"
+message-font: "Inter Regular 16"
+message-color: "#d7d0f0"
+
++ boot_menu {
+    left = 50%-300
+    top = 52%
+    width = 600
+    height = 300
+    item_font = "Inter Regular 21"
+    selected_item_font = "Inter Medium 21"
+    item_color = "#cfc7ec"
+    selected_item_color = "#ffffff"
+    item_height = 36
+    item_padding = 0
+    item_spacing = 24
+    icon_width = 0
+    icon_height = 0
+    item_icon_space = 20
+    selected_item_pixmap_style = "sel_*.png"
+    scrollbar = false
+}
++ label {
+    id = "__timeout__"
+    left = 0
+    top = 100%-100
+    width = 100%
+    align = "center"
+    color = "#b6aadf"
+    font = "Inter Regular 16"
+    text = "Arranca em %d s"
+}
++ label {
+    left = 0
+    top = 100%-60
+    width = 100%
+    align = "center"
+    color = "#8f84bd"
+    font = "Inter Regular 16"
+    text = "↑ ↓ escolher   •   Enter entrar   •   E editar"
+}

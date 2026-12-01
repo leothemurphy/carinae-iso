@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "CarinaeOS-Prado",
+  "Name": "Prado Alpino",
+  "Authors": [
+   {
+    "Name": "CarinaeOS"
+   }
+  ],
+  "License": "CC-BY-SA-4.0"
+ }
+}

@@ -1,0 +1,32 @@
+#!/bin/sh
+# limpa um socket preso de um fecho abrupto do compositor
+rm -f "${XDG_RUNTIME_DIR:?}/carinaeos-0" "${XDG_RUNTIME_DIR:?}/carinaeos-0.lock" 2>/dev/null || true
+
+# registo para diagnóstico (a sessão não tem terminal)
+mkdir -p "$HOME/.cache/carinaeos"
+exec >> "$HOME/.cache/carinaeos/shell.log" 2>&1
+
+# renderização por software: o OpenGL do NVIDIA 470 falha texturas (fundos pretos)
+export QSG_RHI_BACKEND=software
+export QT_QUICK_BACKEND=software
+export QSG_INFO=1
+
+# numa sessão real não há servidor gráfico por baixo: o compositor toma o ecrã (KMS/DRM)
+if [ -z "$WAYLAND_DISPLAY" ] && [ -z "$DISPLAY" ]; then
+    export QT_QPA_PLATFORM=eglfs
+    export QT_QPA_EGLFS_INTEGRATION=eglfs_kms
+else
+    # sessão X11: dar barra/arrasto às apps X11 (Chrome etc.) com o KWin
+    command -v kwin_x11 >/dev/null 2>&1 && kwin_x11 --replace >/dev/null 2>&1 &
+    # disposição fixa: Hisense (HDMI) à direita como principal, LG (VGA) à esquerda
+    if command -v kscreen-doctor >/dev/null 2>&1; then
+        ( sleep 4; kscreen-doctor output.HDMI-0.enable output.HDMI-0.position.1440,0 \
+            output.HDMI-0.primary output.VGA-1-1.enable \
+            output.VGA-1-1.position.0,0 >/dev/null 2>&1 ) &
+        ( sleep 10; kscreen-doctor output.HDMI-0.enable output.HDMI-0.position.1440,0 \
+            output.HDMI-0.primary output.VGA-1-1.enable \
+            output.VGA-1-1.position.0,0 >/dev/null 2>&1 ) &
+    fi
+fi
+date
+exec python3 /usr/share/carinaeos/shell/main.py "$@"

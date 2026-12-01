@@ -1,0 +1,61 @@
+#!/usr/sbin/nft -f
+# CarinaeOS — firewall: recusa tudo o que chega de fora, menos o que se usa na rede de casa.
+# Só aceita estes serviços de endereços da rede local (192.168.x.x, 10.x.x.x, 172.16-31.x.x, IPv6 local):
+#   SSH (22) · partilha de pastas Samba (139, 445, 137-138) + wsdd2 (3702, 5355, 5357) · KDE Connect (1714-1764)
+#   mDNS/Avahi (5353) · MPD (6600) e PhoneBoxAgent (8766) do Home Assistant · Escudo para a casa (DNS 53)
+# Ligações que este PC abre (internet, atualizações…) continuam a funcionar.
+# Desligar:  sudo systemctl disable --now carinaeos-firewall
+table inet carinaeos_firewall
+delete table inet carinaeos_firewall
+
+table inet carinaeos_firewall {
+    set rede_casa4 {
+        type ipv4_addr
+        flags interval
+        elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }
+    }
+    set rede_casa6 {
+        type ipv6_addr
+        flags interval
+        elements = { fe80::/10, fc00::/7 }
+    }
+
+    chain entrada {
+        type filter hook input priority filter + 10; policy drop;
+
+        iif "lo" accept
+        ct state established,related accept
+        ct state invalid drop
+
+        # máquinas virtuais e contentores deste PC (libvirt, docker, waydroid…)
+        iifname { "virbr*", "docker*", "br-*", "lxcbr*", "waydroid*", "vnet*" } accept
+
+        # IPv6 precisa de ICMPv6 para funcionar; IPv4: ping e erros (com limite)
+        meta l4proto ipv6-icmp accept
+        icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
+        icmp type echo-request limit rate 5/second accept
+
+        # endereço automático (DHCP) — normalmente já entra como resposta, mas por via das dúvidas
+        udp sport 67 udp dport 68 accept
+        ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+
+        ip saddr @rede_casa4 jump rede_casa
+        ip6 saddr @rede_casa6 jump rede_casa
+    }
+
+    chain rede_casa {
+        tcp dport 22 ct state new limit rate over 10/minute drop    # SSH: trava quem tenta muitas vezes
+        tcp dport 22 accept                                          # SSH
+        tcp dport { 139, 445 } accept                                # partilha de pastas (Samba)
+        tcp dport 5901 accept   # acesso remoto (wayvnc): so a rede de casa
+        udp dport { 137, 138 } accept                                # nomes NetBIOS (Samba)
+        tcp dport { 3702, 5355, 5357 } accept                        # wsdd2: o PC aparece na rede do Windows
+        udp dport { 3702, 5355 } accept
+        tcp dport 1714-1764 accept                                   # KDE Connect
+        udp dport 1714-1764 accept
+        udp dport 5353 accept                                        # mDNS (Avahi, KDE Connect)
+        tcp dport { 6600, 8766 } accept                              # MPD e PhoneBoxAgent (Home Assistant)
+        tcp dport 53 accept                                          # Escudo para a casa toda
+        udp dport 53 accept
+    }
+}

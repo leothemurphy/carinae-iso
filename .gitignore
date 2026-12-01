@@ -1,0 +1,17 @@
+# o que o live-build cria ao construir
+/config/includes.chroot/
+/config/includes.binary/
+/config/bootloaders/
+/config/packages.binary/
+/config/binary
+/config/bootstrap
+/config/chroot
+/config/common
+/config/source
+/.build/
+/cache/
+/chroot/
+/binary/
+*.iso
+*.log
+*.parte*

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Carinae Configurações
+GenericName=Configurações do computador
+Comment=Wi-Fi, Bluetooth, telas, som, energia, aparência, compartilhamento e o sistema
+Exec=carinaeos-configuracoes %u
+Icon=carinaeos-configuracoes
+Categories=Settings;System;
+Keywords=definicoes;configuracoes;preferencias;settings;wifi;bluetooth;som;ecra;
+StartupWMClass=carinaeos-configuracoes

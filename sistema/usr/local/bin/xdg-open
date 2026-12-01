@@ -1,0 +1,18 @@
+#!/bin/sh
+# CarinaeOS — instaladores (.deb, Flatpak, AppImage) abrem com o instalador de dois cliques;
+# programas soltos (um executável, ou um .zip com um executável) também, mas só se vierem das
+# Transferências. Tudo o resto segue para o xdg-open normal, sem mudança nenhuma.
+if [ $# -eq 1 ]; then
+  f=$1
+  case "$f" in file://*) f=$(python3 -c 'import sys,urllib.parse as u;print(u.unquote(u.urlparse(sys.argv[1]).path))' "$f") ;; esac
+  if [ -f "$f" ]; then
+    case "$(printf '%s' "$f" | tr 'A-Z' 'a-z')" in
+      *.deb|*.flatpakref|*.flatpakrepo|*.flatpak|*.appimage) exec /usr/local/bin/carinae-instalar "$f" ;;
+    esac
+    case "$f" in
+      "$HOME"/Downloads/*|"$HOME"/Transfer*)
+        if /usr/local/bin/carinae-instalar --e-programa "$f"; then exec /usr/local/bin/carinae-instalar "$f"; fi ;;
+    esac
+  fi
+fi
+exec /usr/bin/xdg-open "$@"

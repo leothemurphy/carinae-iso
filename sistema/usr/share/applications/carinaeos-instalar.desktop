@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Instalar programa
+Comment=Instala programas do Flathub, AppImage e .deb com dois cliques
+Exec=/usr/local/bin/carinae-instalar %U
+Icon=system-software-install
+NoDisplay=true
+Terminal=false
+MimeType=application/vnd.flatpak.ref;application/vnd.flatpak;application/vnd.flatpak.repo;application/vnd.debian.binary-package;application/x-deb;application/vnd.appimage;application/x-iso9660-appimage;application/x-appimage;

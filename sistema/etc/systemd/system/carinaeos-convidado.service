@@ -1,0 +1,10 @@
+[Unit]
+Description=CarinaeOS - conta de convidado (sessao sem rastro)
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=!/etc/carinaeos/convidado-criado
+After=local-fs.target
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '/usr/lib/carinaeos/convidado ligar && mkdir -p /etc/carinaeos && touch /etc/carinaeos/convidado-criado'
+[Install]
+WantedBy=multi-user.target

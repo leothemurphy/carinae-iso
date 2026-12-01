@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=CarinaeOS — Pesquisa (pronta em segundo plano)
+Exec=sh -c 'sleep 40; exec carinaeos-comando --fundo'
+NoDisplay=true
+OnlyShowIn=KDE;
+X-KDE-autostart-after=panel
