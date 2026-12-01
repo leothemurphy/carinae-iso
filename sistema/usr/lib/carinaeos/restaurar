@@ -49,7 +49,8 @@ case "$1" in
 procurar)
     mkdir -p "$M/m"
     iso=$(disco_da_iso)
-    # 1) o que já está montado; 2) as partições por montar (montam-se só para ler, e ficam montadas)
+    # 1) o que já está montado; 2) as partições por montar: montam-se só para ler e, se não tiverem nenhuma
+    #    cópia, desmontam-se logo a seguir (só fica montada a partição onde está uma cópia)
     udevadm settle 2>/dev/null
     # o tipo de cada partição perguntado a ela (o lsblk pode ainda não saber, numa pen acabada de ligar)
     while read -r dev; do
@@ -59,11 +60,13 @@ procurar)
         [ -n "$fs" ] || continue
         case "$fs" in vfat|exfat|ntfs|ntfs3|ext2|ext3|ext4|btrfs|xfs|f2fs) ;; *) continue ;; esac
         [ -n "$iso" ] && [ "$(lsblk -no PKNAME "/dev/$nome" 2>/dev/null)" = "$iso" ] && continue
+        montei=0
         if [ -z "$ponto" ]; then
             ponto="$M/m/$nome"; mkdir -p "$ponto"
             mount -o ro "/dev/$nome" "$ponto" 2>/dev/null || { rmdir "$ponto"; continue; }
+            montei=1
         fi
-        find "$ponto" -maxdepth 4 -name 'CarinaeOS-restauro-*.carinae.json' 2>/dev/null | while read -r j; do
+        achou=$(find "$ponto" -maxdepth 4 -name 'CarinaeOS-restauro-*.carinae.json' 2>/dev/null | while read -r j; do
             c=${j%.json}
             [ -f "$c" ] || [ -f "$c.000" ] || continue
             tam=0; for p in $(partes_de "$c"); do tam=$(( tam + $(stat -c %s "$p") )); done
@@ -77,7 +80,9 @@ except Exception:
 d.update(copia=c, dispositivo=dev, tamanho_copia=int(tam))
 print('@json ' + json.dumps(d, ensure_ascii=False))
 PY
-        done
+        done)
+        [ -n "$achou" ] && echo "$achou"
+        if [ $montei = 1 ] && [ -z "$achou" ]; then umount "$ponto" 2>/dev/null && rmdir "$ponto" 2>/dev/null; fi
     done < <(lsblk -lnpo NAME)
     echo "@feito" ;;
 
