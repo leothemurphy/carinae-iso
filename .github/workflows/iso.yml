@@ -13,6 +13,11 @@ on:
 permissions:
   contents: write
 
+# uma construção nova cancela a que ainda estava a correr (só a última interessa)
+concurrency:
+  group: iso
+  cancel-in-progress: true
+
 jobs:
   iso:
     runs-on: ubuntu-24.04
