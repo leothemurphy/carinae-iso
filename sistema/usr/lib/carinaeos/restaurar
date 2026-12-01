@@ -48,7 +48,12 @@ procurar)
     mkdir -p "$M/m"
     iso=$(disco_da_iso)
     # 1) o que já está montado; 2) as partições por montar (montam-se só para ler, e ficam montadas)
-    while read -r nome fs ponto; do
+    udevadm settle 2>/dev/null
+    # o tipo de cada partição perguntado a ela (o lsblk pode ainda não saber, numa pen acabada de ligar)
+    while read -r dev; do
+        nome=${dev#/dev/}
+        fs=$(blkid -s TYPE -o value "$dev" 2>/dev/null)
+        ponto=$(findmnt -rno TARGET --source "$dev" 2>/dev/null | head -1)
         [ -n "$fs" ] || continue
         case "$fs" in vfat|exfat|ntfs|ntfs3|ext2|ext3|ext4|btrfs|xfs|f2fs) ;; *) continue ;; esac
         [ -n "$iso" ] && [ "$(lsblk -no PKNAME "/dev/$nome" 2>/dev/null)" = "$iso" ] && continue
@@ -71,7 +76,7 @@ d.update(copia=c, dispositivo=dev, tamanho_copia=int(tam))
 print('@json ' + json.dumps(d, ensure_ascii=False))
 PY
         done
-    done < <(lsblk -rno NAME,FSTYPE,MOUNTPOINT | awk '{print $1, $2, $3}')
+    done < <(lsblk -lnpo NAME)
     echo "@feito" ;;
 
 discos)

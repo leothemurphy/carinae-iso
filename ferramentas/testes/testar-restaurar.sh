@@ -29,7 +29,7 @@ echo '{}' > $J/discos.json; cp $S/etc/fstab $J/fstab
 # o disco da cópia (uma pen de 1 GB) e o disco de destino (4 GB)
 truncate -s 1G $T/pen.img; truncate -s 4G $T/destino.img
 PEN=$(losetup -fP --show $T/pen.img); DEST=$(losetup -fP --show $T/destino.img)
-mkfs.ext4 -q -F $PEN; mkdir -p $T/pen; mount $PEN $T/pen
+mkfs.ext4 -q -F $PEN; udevadm settle; mkdir -p $T/pen; mount $PEN $T/pen
 C=$T/pen/CarinaeOS-restauro-2026-11-30_13-20-00.carinae
 { tar --create --numeric-owner -f - -C $J carinaeos-restauro.json discos.json fstab -C $S --exclude='./home/*' .
   tar --create --numeric-owner -f - -C $S ./home; } | zstd -q | gpg --batch --yes --quiet --pinentry-mode loopback \
@@ -39,6 +39,7 @@ umount $T/pen   # o restaurar monta sozinho para procurar
 
 echo "== procurar"
 out=$($R procurar); echo "$out" | head -5
+lsblk -o NAME,FSTYPE,MOUNTPOINT | grep loop | head -4
 ok "encontra a cópia na pen" 'echo "$out" | grep -q "Antes da atualização"'
 COPIA=$(echo "$out" | sed -n 's/^@json //p' | python3 -c 'import json,sys; print(json.loads(sys.stdin.readline())["copia"])')
 echo "== senha"
