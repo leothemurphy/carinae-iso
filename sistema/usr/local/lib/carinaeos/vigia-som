@@ -1,0 +1,53 @@
+#!/bin/bash
+# CarinaeOS — vigia do som. Em alguns PCs (ex.: Intel Haswell com som pelo HDMI/DisplayPort) o controlador
+# da placa de som "encrava": a saída diz que está a tocar mas não sai som nenhum, e só volta ao recarregar
+# o controlador (reiniciar o PipeWire não chega; o Tube fica a "carregar" porque espera pelo som).
+# Este vigia vê, de 5 em 5 segundos, se alguma saída está "a tocar" com o ponteiro parado. Se estiver
+# parada 10 segundos, recarrega o controlador e o som das pessoas com sessão aberta (~3 s, sem perguntar).
+# Registo: journalctl -u carinaeos-vigia-som   (e /var/log/carinaeos-vigia-som.log)
+LOG=/var/log/carinaeos-vigia-som.log
+declare -A antes parado
+ultima=0
+reg(){ echo "$(date '+%d/%m %H:%M:%S') $*" | tee -a "$LOG"; }
+
+recuperar() {
+    local agora=$(date +%s)
+    (( agora - ultima < 30 )) && return          # no máximo uma vez a cada 30 s
+    ultima=$agora
+    reg "som parado em $1: a recarregar o controlador e o som"
+    local donos=$(ps -o user= -C pipewire 2>/dev/null | sort -u)
+    for u in $donos; do
+        runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") systemctl --user stop \
+            pipewire.socket pipewire-pulse.socket pipewire pipewire-pulse wireplumber filter-chain 2>/dev/null
+    done
+    sleep 1
+    local mods=$(lsmod | awk '$1 ~ /^snd_hda_intel$/ {print $1}')
+    if [ -n "$mods" ]; then
+        modprobe -r snd_hda_intel 2>>"$LOG" || reg "  não consegui tirar o controlador (alguém o está a usar)"
+        sleep 1
+        modprobe snd_hda_intel 2>>"$LOG"
+        sleep 2
+    fi
+    for u in $donos; do
+        runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") systemctl --user start \
+            pipewire.socket pipewire-pulse.socket pipewire pipewire-pulse wireplumber 2>/dev/null
+    done
+    reg "  som recarregado"
+}
+
+while true; do
+    for f in /proc/asound/card*/pcm*p/sub*/status; do
+        [ -r "$f" ] || continue
+        st=$(awk '/^state/{print $2}' "$f" 2>/dev/null)
+        if [ "$st" != RUNNING ]; then antes[$f]=""; parado[$f]=0; continue; fi
+        p=$(awk '/hw_ptr/{print $3}' "$f" 2>/dev/null)
+        if [ -n "${antes[$f]}" ] && [ "$p" = "${antes[$f]}" ]; then
+            n=$(( ${parado[$f]:-0} + 1 )); parado[$f]=$n
+            if [ "$n" -ge 2 ]; then recuperar "$f"; parado[$f]=0; antes[$f]=""; continue; fi
+        else
+            parado[$f]=0
+        fi
+        antes[$f]=$p
+    done
+    sleep 5
+done

@@ -213,6 +213,10 @@ fprintd
 fuse3
 fwupd
 fwupd-amd64-signed
+g++
+g++-14
+g++-14-x86-64-linux-gnu
+g++-x86-64-linux-gnu
 gcc
 gcc-14
 gcc-14-base
@@ -1729,6 +1733,7 @@ libssh2-1t64
 libssl-dev
 libssl3t64
 libstartup-notification0
+libstdc++-14-dev
 libstdc++6
 libstemmer0d
 libstrictures-perl

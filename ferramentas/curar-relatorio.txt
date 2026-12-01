@@ -1,6 +1,6 @@
-ENTRARAM (45793)
+ENTRARAM (46102)
 
-FICARAM DE FORA (3711)
+FICARAM DE FORA (3725)
 etc/X11/Xwrapper.config
 etc/X11/xorg.conf.d/00-keyboard.conf
 etc/apparmor.d/claude-desktop
@@ -27,11 +27,7 @@ etc/apt/sources.list.d/chatgpt.sources
 etc/apt/sources.list.d/claude-desktop.list
 etc/apt/sources.list.d/twindesk.list
 etc/apt/trusted.gpg.d/chrome-remote-desktop.gpg
-etc/at.deny
 etc/ca-certificates.conf
-etc/carinaeos/convidado-criado
-etc/carinaeos/firewall.nft.antes-vnc
-etc/carinaeos/smb-hd.cred
 etc/chatscripts/provider
 etc/cifs-utils/idmap-plugin
 etc/console-setup/cached_UTF-8_del.kmap.gz
@@ -39,7 +35,6 @@ etc/console-setup/cached_Uni2-Fixed16.psf.gz
 etc/console-setup/cached_setup_font.sh
 etc/console-setup/cached_setup_keyboard.sh
 etc/console-setup/cached_setup_terminal.sh
-etc/cron.deny
 etc/cups/cupsd.conf
 etc/cups/raw.convs
 etc/cups/raw.types
@@ -61,7 +56,6 @@ etc/environment
 etc/gdm3/greeter.dconf-defaults
 etc/grub.d/39_carinaeos_windows.desligado
 etc/grub.d/42_carinaeos_nouveau
-etc/initramfs-tools/conf.d/calamares-safe-initramfs.conf
 etc/initramfs-tools/conf.d/cryptsetup
 etc/initramfs-tools/initramfs.conf
 etc/initramfs-tools/modules
@@ -100,8 +94,6 @@ etc/perl/XML/SAX/ParserDetails.ini
 etc/plymouth/plymouthd.conf
 etc/plymouth/plymouthd.conf.antes-arranque
 etc/pnm2ppa.conf
-etc/ppp/chap-secrets
-etc/ppp/pap-secrets
 etc/ppp/peers/provider
 etc/profile
 etc/python3/debian_config
@@ -276,7 +268,6 @@ etc/rcS.d/S01procps
 etc/rcS.d/S01ufw
 etc/rcS.d/S01x11-common
 etc/samba/smb.conf
-etc/security/opasswd
 etc/sgml/catalog
 etc/shells
 etc/ssh/sshd_config
@@ -437,6 +428,7 @@ etc/systemd/system/carinaeos-escudo.service.antes-carinae-20261126-190220
 etc/systemd/system/carinaeos-montar-rede.service
 etc/systemd/system/carinaeos-montar-rede.timer
 etc/systemd/system/carinaeos-nouveau.service
+etc/systemd/system/carinaeos-vigia-som.service
 etc/systemd/system/dbus-fi.w1.wpa_supplicant1.service
 etc/systemd/system/dbus-org.bluez.service
 etc/systemd/system/dbus-org.freedesktop.Avahi.service
@@ -454,6 +446,7 @@ etc/systemd/system/multi-user.target.wants/carinae-preaquecer.service
 etc/systemd/system/multi-user.target.wants/carinaeos-convidado.service
 etc/systemd/system/multi-user.target.wants/carinaeos-disco.service
 etc/systemd/system/multi-user.target.wants/carinaeos-escudo.service
+etc/systemd/system/multi-user.target.wants/carinaeos-vigia-som.service
 etc/systemd/system/multi-user.target.wants/console-setup.service
 etc/systemd/system/multi-user.target.wants/cron.service
 etc/systemd/system/multi-user.target.wants/cups.path
@@ -530,20 +523,11 @@ etc/systemd/user/sockets.target.wants/pipewire.socket
 etc/systemd/user/sockets.target.wants/pk-debconf-helper.socket
 etc/systemd/user/sockets.target.wants/ssh-agent.socket
 etc/systemd/user/timers.target.wants/carinaeos-aquecer.timer
-etc/systemd/user/timers.target.wants/carinaeos-calendarios.timer
 etc/timezone
 etc/udev/rules.d/60-vboxdrv.rules
 etc/udev/rules.d/70-persistent-cd.rules
 etc/udev/rules.d/99-carinaeos-esconder-particoes.rules
-etc/ufw/after.init
-etc/ufw/after.rules
-etc/ufw/after6.rules
-etc/ufw/before.init
-etc/ufw/before.rules
-etc/ufw/before6.rules
 etc/ufw/ufw.conf
-etc/ufw/user.rules
-etc/ufw/user6.rules
 etc/vconsole.conf
 etc/xdg/baloofilerc
 etc/xdg/dolphinrc
@@ -580,6 +564,7 @@ usr/bin/babeljs
 usr/bin/babeljs-external-helpers
 usr/bin/babeljs-node
 usr/bin/babeljs-parser
+usr/bin/c++
 usr/bin/c89
 usr/bin/c99
 usr/bin/carinaeos-cadeado.antes-cadeado
@@ -655,6 +640,7 @@ usr/lib/carinaeos/atualizar.antes-copia
 usr/lib/carinaeos/atualizar.antes-restauro
 usr/lib/carinaeos/escudo-dns.antes-carinae-20261126-190220
 usr/lib/carinaeos/firewall.antes-central
+usr/lib/carinaeos/restaurar.antes-1312
 usr/lib/carinaeos/ssh.antes-central
 usr/lib/cpp
 usr/lib/cups/backend/dnssd
@@ -719,6 +705,7 @@ usr/local/bin/aurora.antes-carinae-20261125-221318
 usr/local/bin/aurora.antes-carinae-20261125-223745
 usr/local/bin/aurora.antes-carinae-20261127-090628
 usr/local/bin/carinae-aparencia-gtk.antes-carinae-20261125-214734
+usr/local/bin/carinae-aparencia-gtk.antes-janelas
 usr/local/bin/carinae-aparencia-qt.antes-carinae-20261128-222127
 usr/local/bin/carinae-aparencia-qt.antes-carinae-20261128-225357
 usr/local/bin/carinae-captura.antes-carinae-20261126-190220
@@ -735,9 +722,13 @@ usr/local/bin/carinae-terminal.antes-carinae-20261125-212239
 usr/local/bin/carinae-terminal.antes-carinae-20261125-213215
 usr/local/bin/carinae-terminal.antes-carinae-20261125-214236
 usr/local/bin/carinae-terminal.antes-carinae-20261125-224343
+usr/local/bin/carinaeos-modo-leve.antes-1312
 usr/local/bin/carinaeos-modo-leve.antes-carinae-20261126-195314
+usr/local/bin/gravidade-wl.antes-arrastar
 usr/local/bin/gravidade-wl.antes-arrasto
 usr/local/bin/gravidade-wl.antes-frame
+usr/local/bin/gravidade-wl.antes-janelas
+usr/local/bin/gravidade-wl.antes-limpeza
 usr/local/bin/gravidade-wl.antes-sigchld
 usr/local/bin/gravidade-wl.antes-vnc
 usr/local/bin/gravidade.antes-carinae-20261125-215950
@@ -746,12 +737,14 @@ usr/local/bin/gravidade.antes-carinae-20261125-223745
 usr/local/bin/gravidade.antes-carinae-20261125-224343
 usr/local/bin/gravidade.antes-carinae-20261125-224650
 usr/local/bin/gravidade.antes-carinae-20261125-230222
+usr/local/bin/gravidade.antes-janelas
 usr/local/bin/pake
 usr/local/bin/pn
 usr/local/bin/pnpm
 usr/local/bin/pnpx
 usr/local/bin/pnx
 usr/local/bin/startcarinae-wl.antes-carinae-20261129-103108
+usr/local/bin/startcarinae-wl.antes-escolher
 usr/local/bin/startcarinae-wl.antes-intel
 usr/local/bin/startcarinae-wl.antes-x11
 usr/local/bin/startcarinae.antes-carinae-20261125-170151
@@ -762,6 +755,7 @@ usr/local/bin/startcarinae.antes-carinae-20261126-195314
 usr/local/bin/startcarinae.antes-carinae-20261127-090628
 usr/local/bin/startcarinae.antes-carinae-20261127-105730
 usr/local/bin/startcarinae.antes-carinae-20261127-162048
+usr/local/bin/startcarinae.antes-escolher
 usr/local/lib/node_modules/pake-cli/LICENSE
 usr/local/lib/node_modules/pake-cli/LICENSE-EXCEPTION
 usr/local/lib/node_modules/pake-cli/README.md
@@ -2980,6 +2974,7 @@ usr/local/lib/node_modules/pnpm/pn
 usr/local/lib/node_modules/pnpm/pnpm
 usr/local/lib/node_modules/pnpm/pnpx
 usr/local/lib/node_modules/pnpm/pnx
+usr/local/libexec/carinaeos-portal
 usr/local/man
 usr/local/sbin/carinaeos-montar-rede
 usr/local/share/applications/carinae-energia-ajustes.desktop.antes-carinae-20261128-222127
@@ -3026,6 +3021,7 @@ usr/local/share/carinaeos-wl/shell/dock/Faixa.qml.antes-faixa2
 usr/local/share/carinaeos-wl/shell/dock/Faixa.qml.antes-faixa3
 usr/local/share/carinaeos-wl/shell/dock/Faixa.qml.antes-faixa4
 usr/local/share/carinaeos-wl/shell/dock/Faixa.qml.antes-guardar
+usr/local/share/carinaeos-wl/shell/dock/Faixa.qml.antes-recentes
 usr/local/share/carinaeos-wl/shell/dock/FundoIcone.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos-wl/shell/dock/Lancador.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos-wl/shell/dock/Lancador.qml.antes-carinae-20261129-102300
@@ -3033,6 +3029,7 @@ usr/local/share/carinaeos-wl/shell/dock/Lancador.qml.antes-corrigir
 usr/local/share/carinaeos-wl/shell/dock/Lancador.qml.antes-faixa
 usr/local/share/carinaeos-wl/shell/dock/Lancador.qml.antes-faixa2
 usr/local/share/carinaeos-wl/shell/dock/Lancador.qml.antes-faixa4
+usr/local/share/carinaeos-wl/shell/dock/Lancador.qml.antes-recentes
 usr/local/share/carinaeos-wl/shell/dock/Previa.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos-wl/shell/dock/Previa.qml.antes-carinae-20261129-102300
 usr/local/share/carinaeos-wl/shell/dock/Rotulo.qml.antes-carinae-20261128-225400
@@ -3047,6 +3044,7 @@ usr/local/share/carinaeos-wl/shell/shell/BarraLotus.qml.antes-carinae-20261128-2
 usr/local/share/carinaeos-wl/shell/shell/BarraLotus.qml.antes-carinae-20261129-102257
 usr/local/share/carinaeos-wl/shell/shell/CursorGrande.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos-wl/shell/shell/Desligar.qml.antes-carinae-20261128-225400
+usr/local/share/carinaeos-wl/shell/shell/Fundo.qml.antes-1312
 usr/local/share/carinaeos-wl/shell/shell/Fundo.qml.antes-carinae-20261127-104807
 usr/local/share/carinaeos-wl/shell/shell/Fundo.qml.antes-carinae-20261128-205509
 usr/local/share/carinaeos-wl/shell/shell/JanelaDock.qml.antes-cadeado
@@ -3059,14 +3057,19 @@ usr/local/share/carinaeos-wl/shell/shell/Zonas.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos-wl/shell/shell/areas.js.antes-carinae-20261127-104807
 usr/local/share/carinaeos-wl/telas/Main.qml.antes-carinae-20261129-102300
 usr/local/share/carinaeos-wl/telas/telas.py.antes-corrigir
+usr/local/share/carinaeos/arquivos/Finder.qml.antes-1312
+usr/local/share/carinaeos/arquivos/Finder.qml.antes-arrastar
 usr/local/share/carinaeos/arquivos/Finder.qml.antes-carinae-20261127-103948
 usr/local/share/carinaeos/arquivos/Finder.qml.antes-carinae-20261128-224813
+usr/local/share/carinaeos/arquivos/Finder.qml.antes-escolher
 usr/local/share/carinaeos/arquivos/Ico.qml.antes-carinae-20261129-102300
 usr/local/share/carinaeos/arquivos/Main.qml.antes-carinae-20261125-173331
 usr/local/share/carinaeos/arquivos/Main.qml.antes-carinae-20261125-192039
 usr/local/share/carinaeos/arquivos/Main.qml.antes-carinae-20261125-223745
 usr/local/share/carinaeos/arquivos/Main.qml.antes-carinae-20261125-224343
 usr/local/share/carinaeos/arquivos/Main.qml.antes-carinae-20261128-224813
+usr/local/share/carinaeos/arquivos/arquivos.py.antes-1312
+usr/local/share/carinaeos/arquivos/arquivos.py.antes-arrastar
 usr/local/share/carinaeos/arquivos/arquivos.py.antes-carinae-20261125-173331
 usr/local/share/carinaeos/arquivos/arquivos.py.antes-carinae-20261125-192039
 usr/local/share/carinaeos/arquivos/arquivos.py.antes-carinae-20261125-223745
@@ -3075,6 +3078,7 @@ usr/local/share/carinaeos/arquivos/arquivos.py.antes-carinae-20261127-103948
 usr/local/share/carinaeos/arquivos/arquivos.py.antes-carinae-20261127-162048
 usr/local/share/carinaeos/arquivos/arquivos.py.antes-carinae-20261127-162501
 usr/local/share/carinaeos/arquivos/arquivos.py.antes-central
+usr/local/share/carinaeos/arquivos/arquivos.py.antes-escolher
 usr/local/share/carinaeos/calculadora/Main.qml.antes-carinae-20261125-224343
 usr/local/share/carinaeos/calculadora/Main.qml.antes-carinae-20261128-224813
 usr/local/share/carinaeos/calendario/Main.qml.antes-carinae-20261128-224813
@@ -3099,6 +3103,7 @@ usr/local/share/carinaeos/compactador/Main.qml.antes-carinae-20261125-224343
 usr/local/share/carinaeos/compactador/Main.qml.antes-carinae-20261128-224813
 usr/local/share/carinaeos/comum/base.py.antes-carinae-20261125-214236
 usr/local/share/carinaeos/comum/instalados.py.antes-central
+usr/local/share/carinaeos/configuracoes/Main.qml.antes-1312
 usr/local/share/carinaeos/configuracoes/Main.qml.antes-carinae-20261125-175404
 usr/local/share/carinaeos/configuracoes/Main.qml.antes-carinae-20261125-212239
 usr/local/share/carinaeos/configuracoes/Main.qml.antes-carinae-20261126-100951
@@ -3110,6 +3115,7 @@ usr/local/share/carinaeos/configuracoes/Main.qml.antes-carinae-20261129-102300
 usr/local/share/carinaeos/configuracoes/Main.qml.antes-faixa
 usr/local/share/carinaeos/configuracoes/Main.qml.antes-juntar
 usr/local/share/carinaeos/configuracoes/Main.qml.antes-mok
+usr/local/share/carinaeos/configuracoes/configuracoes.py.antes-1312
 usr/local/share/carinaeos/configuracoes/configuracoes.py.antes-carinae-20261125-212239
 usr/local/share/carinaeos/configuracoes/configuracoes.py.antes-carinae-20261126-100951
 usr/local/share/carinaeos/configuracoes/configuracoes.py.antes-carinae-20261126-115735
@@ -3146,6 +3152,8 @@ usr/local/share/carinaeos/pdf/Main.qml.antes-carinae-20261128-224813
 usr/local/share/carinaeos/pdf/Main.qml.antes-carinae-20261129-102300
 usr/local/share/carinaeos/pulsar/Main.qml.antes-carinae-20261128-224813
 usr/local/share/carinaeos/pulsar/Main.qml.antes-carinae-20261129-102300
+usr/local/share/carinaeos/restaurar/Main.qml.antes-1312
+usr/local/share/carinaeos/restaurar/restaurar.py.antes-1312
 usr/local/share/carinaeos/sessao.conf.exemplo.antes-carinae-20261126-195314
 usr/local/share/carinaeos/shell/barra/Agenda.qml.antes-carinae-20261125-170151
 usr/local/share/carinaeos/shell/barra/Agenda.qml.antes-carinae-20261125-171801
@@ -3190,6 +3198,7 @@ usr/local/share/carinaeos/shell/dock/Faixa.qml.antes-faixa2
 usr/local/share/carinaeos/shell/dock/Faixa.qml.antes-faixa3
 usr/local/share/carinaeos/shell/dock/Faixa.qml.antes-faixa4
 usr/local/share/carinaeos/shell/dock/Faixa.qml.antes-guardar
+usr/local/share/carinaeos/shell/dock/Faixa.qml.antes-recentes
 usr/local/share/carinaeos/shell/dock/FundoIcone.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos/shell/dock/Lancador.qml.antes-carinae-20261125-222756
 usr/local/share/carinaeos/shell/dock/Lancador.qml.antes-carinae-20261128-225400
@@ -3198,6 +3207,7 @@ usr/local/share/carinaeos/shell/dock/Lancador.qml.antes-corrigir
 usr/local/share/carinaeos/shell/dock/Lancador.qml.antes-faixa
 usr/local/share/carinaeos/shell/dock/Lancador.qml.antes-faixa2
 usr/local/share/carinaeos/shell/dock/Lancador.qml.antes-faixa4
+usr/local/share/carinaeos/shell/dock/Lancador.qml.antes-recentes
 usr/local/share/carinaeos/shell/dock/Previa.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos/shell/dock/Previa.qml.antes-carinae-20261129-102300
 usr/local/share/carinaeos/shell/dock/Rotulo.qml.antes-carinae-20261128-225400
@@ -3223,6 +3233,7 @@ usr/local/share/carinaeos/shell/shell/BarraLotus.qml.antes-carinae-20261128-2248
 usr/local/share/carinaeos/shell/shell/BarraLotus.qml.antes-carinae-20261129-102257
 usr/local/share/carinaeos/shell/shell/CursorGrande.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos/shell/shell/Desligar.qml.antes-carinae-20261128-225400
+usr/local/share/carinaeos/shell/shell/Fundo.qml.antes-1312
 usr/local/share/carinaeos/shell/shell/Fundo.qml.antes-carinae-20261125-175404
 usr/local/share/carinaeos/shell/shell/Fundo.qml.antes-carinae-20261125-215950
 usr/local/share/carinaeos/shell/shell/Fundo.qml.antes-carinae-20261125-221713
@@ -3399,6 +3410,7 @@ usr/share/carinaeos/supernova/supernova.py.antes-carinae-20261125-163425
 usr/share/carinaeos/supernova/supernova.py.antes-carinae-20261125-170851
 usr/share/carinaeos/supernova/supernova.py.antes-central
 usr/share/dbus-1/services/com.anthropic.Claude.SearchProvider.service
+usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.carinaeos.service
 usr/share/dict/words.pre-dictionaries-common
 usr/share/fonts/X11/Type1/encodings.dir
 usr/share/fonts/X11/Type1/fonts.alias
@@ -3409,6 +3421,7 @@ usr/share/fonts/X11/misc/fonts.alias
 usr/share/fonts/X11/misc/fonts.dir
 usr/share/gnome-shell/search-providers/com.anthropic.Claude.search-provider.ini
 usr/share/gnome/applications/vim.desktop
+usr/share/icons/.carinaeos-pastas-originais.tar
 usr/share/icons/hicolor/scalable/apps/carinaeos-arquivos.svg.antes-carinae-20261127-102451
 usr/share/icons/vendor/128x128/emblems/emblem-vendor-symbolic.png
 usr/share/icons/vendor/128x128/emblems/emblem-vendor-white.png
@@ -3679,6 +3692,8 @@ usr/share/wallpapers/.removidos-20261117-140255/Next/metadata.json
 usr/share/wallpapers/DebianTheme
 usr/share/wayland-sessions/gnome-wayland.desktop.escondida-carinaeos
 usr/share/wayland-sessions/gnome.desktop.escondida-carinaeos
+usr/share/xdg-desktop-portal/carinaeos-portals.conf.antes-escolher
+usr/share/xdg-desktop-portal/portals/carinaeos.portal
 usr/share/xsessions/carinaeos.desktop.escondida-carinaeos
 usr/share/xsessions/gnome-xorg.desktop.escondida-carinaeos
 usr/share/xsessions/gnome.desktop.escondida-carinaeos
@@ -3706,7 +3721,6 @@ var/lib/carinaeos/seguranca/copias/%etc%polkit-1%rules.d%10-carinaeos-convidado.
 var/lib/carinaeos/seguranca/copias/%etc%polkit-1%rules.d%10-carinaeos-convidado.rules.nao-existia
 var/lib/carinaeos/seguranca/copias/%etc%ssh%sshd_config.d%10-carinaeos.conf
 var/lib/carinaeos/seguranca/copias/%etc%ssh%sshd_config.d%10-carinaeos.conf.nao-existia
-var/lib/carinaeos/seguranca/copias/%etc%sudoers
 var/lib/carinaeos/seguranca/copias/%etc%sysctl.d%90-carinaeos-seguranca.conf
 var/lib/carinaeos/seguranca/copias/%etc%sysctl.d%90-carinaeos-seguranca.conf.nao-existia
 var/lib/carinaeos/seguranca/copias/%etc%systemd%system%carinaeos-firewall.service

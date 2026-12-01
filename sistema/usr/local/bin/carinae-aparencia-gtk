@@ -21,6 +21,24 @@ except (OSError, ValueError):
     ESCURO = True
 
 
+def botoes_gtk():
+    """Os botões das janelas que os próprios programas desenham (GTK, Electron, Firefox) do mesmo lado que
+    os das molduras do CarinaeOS: ~/.config/carinaeos/gravidade.conf, "botoes" (esquerda por omissão)."""
+    lado = 'esquerda'
+    try:
+        for linha in open(os.path.join(CASA, '.config/carinaeos/gravidade.conf')):
+            k, _, v = linha.partition('=')
+            if k.strip() == 'botoes':
+                lado = v.strip()
+    except OSError:
+        pass
+    if lado in ('windows', 'direita'):
+        return ':minimize,maximize,close'
+    if lado == 'fechar':
+        return ':close'
+    return 'close,minimize,maximize:'
+
+
 def tema_icones():
     """O mesmo tema de ícones da Aurora (WhiteSur-dark se existir, senão Papirus-Dark, senão Adwaita).
     No modo claro, a versão clara dele (os ícones escuros sumiam nas janelas brancas)."""
@@ -59,9 +77,8 @@ def settings_ini(pasta, gtk4):
     s['gtk-application-prefer-dark-theme'] = '1' if ESCURO else '0'
     if not gtk4:
         s.setdefault('gtk-cursor-theme-name', 'breeze_cursors' if os.path.isdir('/usr/share/icons/breeze_cursors') else 'Adwaita')
-    # o kde-gtk-config punha os botões das janelas à moda do Plasma
-    if 'gtk-decoration-layout' in s and (FORCAR or s['gtk-decoration-layout'].startswith('icon:')):
-        del s['gtk-decoration-layout']
+    # os botões das janelas do lado do CarinaeOS (o kde-gtk-config punha-os à moda do Plasma)
+    s['gtk-decoration-layout'] = botoes_gtk()
     os.makedirs(os.path.dirname(f), exist_ok=True)
     with open(f, 'w') as o:
         c.write(o, space_around_delimiters=False)
@@ -84,6 +101,9 @@ settings_ini('gtk-3.0', False)
 settings_ini('gtk-4.0', True)
 gsettings('gtk-theme', TEMA_GTK)
 gsettings('icon-theme', tema_icones())
+if shutil.which('gsettings'):
+    subprocess.run(['gsettings', 'set', 'org.gnome.desktop.wm.preferences', 'button-layout', botoes_gtk()],
+                   capture_output=True, timeout=5)
 gsettings('color-scheme', 'prefer-dark' if ESCURO else 'default', so_se_plasma=False)
 if FORCAR:
     gsettings('font-name', LETRA, so_se_plasma=False)
