@@ -128,8 +128,9 @@ Window {
         spacing: 14
         Repeater {
             model: [
-                // (o que acontece fica em ~/.cache/carinaeos/atalhos.log)
-                { nome: "Instalar o CarinaeOS", icone: "carinaeos", cmd: "{ echo \"$(date '+%T') instalar\"; if command -v install-debian; then exec install-debian; else exec pkexec calamares; fi; } >>\"$HOME/.cache/carinaeos/atalhos.log\" 2>&1" },
+                // (o que acontece fica em ~/.cache/carinaeos/atalhos.log). Sem "exec": o pkexec do instalador recusa-se
+                // a correr se o processo que o chamou já morreu ("Refusing to render service to dead parents")
+                { nome: "Instalar o CarinaeOS", icone: "carinaeos", cmd: "{ echo \"$(date '+%T') instalar\"; if command -v install-debian; then install-debian; else pkexec calamares; fi; } >>\"$HOME/.cache/carinaeos/atalhos.log\" 2>&1" },
                 { nome: "Restaurar uma cópia", icone: "carinaeos-restaurar", cmd: "{ echo \"$(date '+%T') restaurar\"; exec carinaeos-restaurar; } >>\"$HOME/.cache/carinaeos/atalhos.log\" 2>&1" }
             ]
             delegate: Item {

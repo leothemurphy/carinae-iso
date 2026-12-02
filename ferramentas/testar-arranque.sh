@@ -64,7 +64,7 @@ arrancar() {   # arrancar NOME "parâmetros a mais" ESPERA [clicar]
         sleep 8
         sed -n '/INICIO-DENTRO/,/'$marca'/p' $C/$nome-serie.txt | tr -d '\r' | grep -v "^echo INICIO" | head -40 | sed 's/^/  dentro: /'
         if awk -v d="${dif:-0}" 'BEGIN { exit !(d > 0.05) }'; then echo "  ok   o duplo clique no «Instalar o CarinaeOS» abriu uma janela (ver $nome-instalador.png)"
-        else echo "  AVISO o duplo clique no «Instalar o CarinaeOS» não abriu nada (não impede a publicação: pelo lançador abre)"; fi
+        else echo "  FALHA o duplo clique no «Instalar o CarinaeOS» não abriu nada"; falhas=$((falhas + 1)); fi
         pgrep -af calamares >/dev/null 2>&1 || true
     fi
     echo "quit" | socat - UNIX-CONNECT:$T/mon >/dev/null 2>&1; sleep 2; kill $q 2>/dev/null
