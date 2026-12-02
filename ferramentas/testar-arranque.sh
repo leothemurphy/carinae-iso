@@ -19,9 +19,13 @@ arrancar() {   # arrancar NOME "parâmetros a mais" ESPERA [clicar]
     local nome=$1 mais=$2 espera=$3 clicar=${4:-}
     echo "== $nome"
     rm -f $T/mon $T/qmp
-    qemu-system-x86_64 $KVM -m 4096 -smp 2 -vga virtio -display none -serial file:$C/$nome-serie.txt \
+    # a consola série é uma "tomada": além do registo, dá uma consola de root (systemd.debug_shell) para o
+    # teste ver por dentro o que aconteceu (processos, registos)
+    rm -f $T/serie
+    qemu-system-x86_64 $KVM -m 4096 -smp 2 -vga virtio -display none \
+        -chardev socket,id=s0,path=$T/serie,server=on,wait=off,logfile=$C/$nome-serie.txt -serial chardev:s0 \
         -monitor unix:$T/mon,server,nowait -qmp unix:$T/qmp,server,nowait -device qemu-xhci -device usb-tablet -cdrom "$ISO" -kernel $T/vmlinuz -initrd $T/initrd.img \
-        -append "$ARG $mais console=ttyS0,115200 console=tty0" -netdev user,id=n -device virtio-net,netdev=n &
+        -append "$ARG $mais console=ttyS0,115200 console=tty0 systemd.debug_shell=ttyS0" -netdev user,id=n -device virtio-net,netdev=n &
     local q=$!
     local t=0 ultimo=""
     while [ $t -lt $espera ]; do
@@ -51,6 +55,12 @@ arrancar() {   # arrancar NOME "parâmetros a mais" ESPERA [clicar]
         local dif
         dif=$(compare -metric RMSE $T/antes.ppm $T/e.ppm null: 2>&1 | sed -E 's/.*\((.*)\).*/\1/')
         echo "  diferença do ecrã depois do duplo clique: $dif"
+        # por dentro: o que o atalho fez e se o instalador está a correr
+        local marca="FIM-$RANDOM"
+        printf '%s\n' "echo INICIO-DENTRO; cat /home/*/.cache/carinaeos/atalhos.log; ps -eo user,args | grep -iE 'calamares|install-debian|pkexec' | grep -v grep; journalctl -b --no-pager 2>/dev/null | grep -iE 'calamares|pkexec|polkit' | tail -15; echo $marca" \
+            | socat - UNIX-CONNECT:$T/serie >/dev/null 2>&1
+        sleep 8
+        sed -n '/INICIO-DENTRO/,/'$marca'/p' $C/$nome-serie.txt | tr -d '\r' | grep -v "^echo INICIO" | head -40 | sed 's/^/  dentro: /'
         if awk -v d="${dif:-0}" 'BEGIN { exit !(d > 0.05) }'; then echo "  ok   o duplo clique no «Instalar o CarinaeOS» abriu uma janela (ver $nome-instalador.png)"
         else echo "  FALHA o duplo clique no «Instalar o CarinaeOS» não abriu nada"; falhas=$((falhas + 1)); fi
         pgrep -af calamares >/dev/null 2>&1 || true

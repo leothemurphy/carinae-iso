@@ -98,7 +98,7 @@ ls "$R/usr/share/xsessions" "$R/usr/share/wayland-sessions" 2>/dev/null | grep '
 grep -q 'papelClaro": "Lago"' "$R/etc/skel/.config/carinaeos/aparencia.json" && echo "  utilizadores novos: tema claro com o Lago" || { echo "  ERRO: skel"; erros=1; }
 
 echo "== 5) nada pessoal e o que a 1.5 trouxe"
-cmp -s "$R/usr/share/carinaeos/marca/avatar-redondo.png" "$A/ferramentas/neutro/avatar-redondo.png" \
+cmp -s "$R/usr/share/carinaeos/marca/avatar-redondo.png" "$A/ferramentas/so-iso/usr/share/carinaeos/marca/avatar-redondo.png" \
   && echo "  foto de reserva: o logótipo (nenhuma foto pessoal)" || { echo "  ERRO: a foto de reserva não é a neutra"; erros=1; }
 ls -a "$R/etc/skel" 2>/dev/null | grep -q '^\.face' && { echo "  ERRO: há uma .face no /etc/skel"; erros=1; } || echo "  /etc/skel sem .face"
 grep -q ': 4;   // sem nada guardado' "$R/usr/local/share/carinaeos/shell/shell/areas.js" && grep -q ': 4;   // sem nada guardado' "$R/usr/local/share/carinaeos-wl/shell/shell/areas.js" \

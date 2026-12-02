@@ -128,8 +128,9 @@ Window {
         spacing: 14
         Repeater {
             model: [
-                { nome: "Instalar o CarinaeOS", icone: "carinaeos", cmd: "command -v install-debian >/dev/null && exec install-debian || exec pkexec calamares" },
-                { nome: "Restaurar uma cópia", icone: "carinaeos-restaurar", cmd: "exec carinaeos-restaurar" }
+                // (o que acontece fica em ~/.cache/carinaeos/atalhos.log)
+                { nome: "Instalar o CarinaeOS", icone: "carinaeos", cmd: "{ echo \"$(date '+%T') instalar\"; if command -v install-debian; then exec install-debian; else exec pkexec calamares; fi; } >>\"$HOME/.cache/carinaeos/atalhos.log\" 2>&1" },
+                { nome: "Restaurar uma cópia", icone: "carinaeos-restaurar", cmd: "{ echo \"$(date '+%T') restaurar\"; exec carinaeos-restaurar; } >>\"$HOME/.cache/carinaeos/atalhos.log\" 2>&1" }
             ]
             delegate: Item {
                 id: atalho

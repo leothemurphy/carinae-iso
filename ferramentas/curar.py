@@ -105,11 +105,16 @@ def main():
         if os.path.isdir(os.path.join(tmp, d)):
             shutil.copytree(os.path.join(tmp, d), os.path.join(DEST, d), symlinks=True)
     shutil.rmtree(tmp)
-    # o que é pessoal no PC e na ISO tem de ser neutro: a foto de reserva (no PC é a do dono) passa a ser o logótipo
-    for rel in ('usr/share/carinaeos/marca/avatar-redondo.png',):
-        neutro = os.path.join(AQUI, 'neutro', os.path.basename(rel))
-        if os.path.exists(os.path.join(DEST, rel)) and os.path.exists(neutro):
-            shutil.copy2(neutro, os.path.join(DEST, rel))
+    # ferramentas/so-iso/: o que a ISO tem de ter diferente do PC e que uma varredura nova não pode desfazer —
+    # a foto de reserva (no PC é a do dono; na ISO é o logótipo) e os acertos que só contam num sistema acabado
+    # de instalar ou na sessão ao vivo (Primeiros passos, atalho Instalar, 4 áreas, Cor e vidro da Dock…)
+    so_iso = os.path.join(AQUI, 'so-iso')
+    for raiz, _, fichs in os.walk(so_iso):
+        for n in fichs:
+            org = os.path.join(raiz, n)
+            dst = os.path.join(DEST, os.path.relpath(org, so_iso))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(org, dst)
     os.makedirs(os.path.join(DEST, 'usr/share/carinaeos'), exist_ok=True)
     with open(os.path.join(DEST, 'usr/share/carinaeos/sessoes-escondidas.txt'), 'w') as f:
         f.write('\n'.join(sorted(ESCONDER)) + '\n')
