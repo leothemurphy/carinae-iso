@@ -37,8 +37,15 @@ arrancar() {   # arrancar NOME "parâmetros a mais" ESPERA [clicar]
         cp $T/e.ppm $T/antes.ppm
         local L A
         L=$(identify -format '%w' $T/antes.ppm); A=$(identify -format '%h' $T/antes.ppm)
+        # 1.º um clique: o atalho fica escolhido (roxo) — mostra que o clique chegou lá
+        python3 "$(dirname "$0")/testes/qmp-clicar.py" $T/qmp $L $A 88 120 1 | sed 's/^/  /'
+        sleep 3
+        echo "screendump $T/um.ppm" | socat - UNIX-CONNECT:$T/mon >/dev/null 2>&1; sleep 2
+        convert $T/um.ppm -resize 960x $C/$nome-um-clique.png 2>/dev/null
+        echo "  diferença depois de um clique: $(compare -metric RMSE $T/antes.ppm $T/um.ppm null: 2>&1 | sed -E 's/.*\((.*)\).*/\1/')"
+        sleep 2
         python3 "$(dirname "$0")/testes/qmp-clicar.py" $T/qmp $L $A 88 120 2 | sed 's/^/  /'
-        sleep 45
+        sleep 70
         echo "screendump $T/e.ppm" | socat - UNIX-CONNECT:$T/mon >/dev/null 2>&1; sleep 2
         convert $T/e.ppm -resize 960x $C/$nome-instalador.png 2>/dev/null
         local dif

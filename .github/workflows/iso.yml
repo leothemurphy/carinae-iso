@@ -56,7 +56,11 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm || true
           ./ferramentas/testar-arranque.sh carinaeos-amd64.hybrid.iso | tee arranque.txt
           r=${PIPESTATUS[0]}
-          for f in capturas-vm/*.png; do echo "CAPTURA $f"; base64 -w0 "$f"; echo; done
+          # as capturas no registo, em JPG pequeno e linhas curtas (o registo do GitHub corta as linhas compridas)
+          for f in capturas-vm/*.png; do
+            convert "$f" -resize 800x -quality 70 /tmp/c.jpg 2>/dev/null || continue
+            echo "@foto $(basename "$f" .png)"; base64 -w3000 /tmp/c.jpg; echo "@fim"
+          done
           exit $r
 
       - name: Registo da construção (em caso de erro)
