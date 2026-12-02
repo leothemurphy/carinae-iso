@@ -212,15 +212,24 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 12
                 Repeater {
-                    model: (janela.e.fundos || []).slice(0, 9)
+                    // os papéis de parede do CarinaeOS (os do visual Lótus primeiro: claros e escuros)
+                    model: (janela.e.papeis || janela.e.fundos || []).slice(0, 9)
                     delegate: Rectangle {
                         required property var modelData
+                        readonly property string cam: modelData.caminho || ""
+                        readonly property bool atual: cam !== "" && cam === (janela.e.papel || "")
                         width: 186; height: 106; radius: 10
                         color: "transparent"
-                        border.width: mf.containsMouse ? 2 : 0
+                        border.width: atual ? 3 : (mf.containsMouse ? 2 : 0)
                         border.color: janela.realce
-                        Image { anchors.fill: parent; anchors.margins: 2; source: modelData.miniatura; fillMode: Image.PreserveAspectCrop; asynchronous: true }
-                        MouseArea { id: mf; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ajustes.definirFundo(modelData.caminho) }
+                        Image {
+                            anchors.fill: parent; anchors.margins: 3
+                            source: modelData.miniatura || (cam.startsWith("/") ? "file://" + cam : cam)
+                            sourceSize: Qt.size(372, 212)
+                            fillMode: Image.PreserveAspectCrop; asynchronous: true
+                        }
+                        MouseArea { id: mf; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: { ajustes.definirFundo(cam); ajustes.ler("aparencia"); } }
                     }
                 }
             }

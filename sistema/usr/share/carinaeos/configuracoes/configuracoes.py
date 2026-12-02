@@ -339,6 +339,9 @@ class Config(QObject):
                     j = json.load(open(DOCK_JSON, encoding='utf-8'))
                 except (OSError, ValueError):
                     j = {}
+                d['corFundo'] = j.get('corFundo') if re.match(r'^#[0-9a-fA-F]{6}$', str(j.get('corFundo') or '')) else ''
+                d['opacidade'] = float(j['opacidade']) if isinstance(j.get('opacidade'), (int, float)) else -1
+                d['vidro'] = j.get('vidro') is True
                 d['estilo'] = j.get('estilo') if j.get('estilo') in ('fluent', 'simples', 'icones', 'orbita', 'glass', 'windows') else 'fluent'
                 d['animacao'] = j.get('animacao') if j.get('animacao') in ('', 'luz', 'orbita', 'onda', 'inclinar', 'nenhuma') else ''
                 d['carinae'] = os.environ.get('XDG_CURRENT_DESKTOP', '').startswith('CarinaeOS')
@@ -665,6 +668,42 @@ class Config(QObject):
             os.makedirs(os.path.dirname(SEM_RECENTES), exist_ok=True)
             open(SEM_RECENTES, 'w').close()
         self.ler('privacidade')
+
+    @Slot(str, 'QVariant')
+    def definirAparenciaDock(self, chave, valor):
+        """Dock › Cor e vidro: a cor do fundo ("" = a do modelo), a opacidade (-1 = a do modelo) e o vidro."""
+        try:
+            j = json.load(open(DOCK_JSON, encoding='utf-8'))
+        except (OSError, ValueError):
+            j = {}
+        if chave == 'corFundo':
+            v = str(valor or '').strip()
+            if v and not re.match(r'^#[0-9a-fA-F]{6}$', v):
+                self._aviso('Cor inválida: use #rrggbb (ex.: #1d1b2e)')
+                return
+            if v:
+                j['corFundo'] = v.lower()
+            else:
+                j.pop('corFundo', None)
+        elif chave == 'opacidade':
+            try:
+                v = float(valor)
+            except (TypeError, ValueError):
+                return
+            if v < 0:
+                j.pop('opacidade', None)
+            else:
+                j['opacidade'] = round(max(0.1, min(1.0, v)), 2)
+        elif chave == 'vidro':
+            j['vidro'] = bool(valor)
+        else:
+            return
+        os.makedirs(os.path.dirname(DOCK_JSON), exist_ok=True)
+        tmp = DOCK_JSON + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(j, f)
+        os.replace(tmp, DOCK_JSON)
+        self.ler('dock')
 
     @Slot(str, str)
     def definirModeloDock(self, chave, valor):

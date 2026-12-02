@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Juntar discos
+Comment=Várias partições como um só disco no Documentos (sem formatar)
+Exec=carinaeos-juntar
+Icon=carinaeos-juntar
+Categories=System;Settings;
+Keywords=juntar;discos;pool;mergerfs;partições;armazenamento;

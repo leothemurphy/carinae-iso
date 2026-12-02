@@ -1,0 +1,5 @@
+#!/bin/sh
+# CarinaeOS — Juntar discos: só LÊ a lista de partições, como administrador, para poder espreitar
+# dentro das que não estão abertas (montadas só para ler). Não aceita mais nada: não junta, não grava.
+# A regra do polkit (org.carinaeos.juntar-ver) deixa-o correr sem senha a quem está sentado ao PC.
+exec /usr/bin/python3 /usr/lib/carinaeos/juntar listar

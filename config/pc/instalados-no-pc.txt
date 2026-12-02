@@ -2081,6 +2081,7 @@ materialcraft
 mawk
 media-player-info
 media-types
+mergerfs
 mesa-libgallium
 mesa-utils
 mesa-utils-bin

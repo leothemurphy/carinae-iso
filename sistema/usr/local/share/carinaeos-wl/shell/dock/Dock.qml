@@ -13,6 +13,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
+import QtQuick.Window
 
 import CarinaeOS.Base
 import CarinaeOS.Compat as PlasmaCore
@@ -447,9 +448,36 @@ PlasmoidItem {
             if (t !== dock.escuro) dock.escuro = t;
         }
     }
+    // Configurações › Dock › Cor e vidro: a cor do fundo (ou a do modelo), a opacidade e o vidro
+    property string corFundo: ""           // "#rrggbb" ou "" = a do modelo
+    property real opacidade: -1            // 0.1..1, ou -1 = a do modelo
+    property bool vidroDesfoque: false     // o papel de parede desfocado por trás do vidro
     readonly property var e: {
-        const base = estilos[estilo === "lotus" && escuro ? "lotusEscuro" : estilo] || estilos.fluent;
+        let base = estilos[estilo === "lotus" && escuro ? "lotusEscuro" : estilo] || estilos.fluent;
+        if (base.fundo !== "nenhum" && (corFundo !== "" || opacidade >= 0)) {
+            const k1 = Qt.color(base.c1), k2 = Qt.color(base.c2);
+            const c = corFundo !== "" ? Qt.color(corFundo) : k1;
+            const d = corFundo !== "" ? Qt.darker(c, 1.18) : k2;
+            const a1 = opacidade >= 0 ? opacidade : (corFundo !== "" ? Math.max(0.55, k1.a) : k1.a);
+            const a2 = opacidade >= 0 ? Math.min(1, opacidade + 0.04) : (corFundo !== "" ? Math.max(0.6, k2.a) : k2.a);
+            base = Object.assign({}, base, { c1: Qt.rgba(c.r, c.g, c.b, a1), c2: Qt.rgba(d.r, d.g, d.b, a2) });
+        }
         return semEfeitos ? Object.assign({}, base, { efeito: false, sombra: 0 }) : base;
+    }
+    // o papel de parede do ecrã principal (como em Fundo.qml), para o vidro desfocado
+    readonly property string papelDock: {
+        if (!vidroDesfoque) return "";
+        const s = Sistema.shell || {};
+        let p = Areas.papel(Sistema, Sistema.area) || s.papel || "";
+        if (p === "") {
+            try {
+                const l = JSON.parse(Sistema.lerTexto(Sistema.casa + "/.config/carinaeos/papeis.json") || "[]");
+                if (Array.isArray(l) && l.length) p = l[0];
+            } catch (err) {}
+        }
+        if (p === "") p = "/usr/share/wallpapers/CarinaeOS-Lago/contents/images/1920x1080.jpg";
+        const u = p.startsWith("/") ? "file://" + p : p;
+        return Areas.reduzido(Sistema, u, Screen.width, Screen.height) || u;
     }
     // a animação ao passar o mouse: a do modelo, ou a escolhida à parte nas Configurações
     property string animacaoEscolhida: ""
@@ -503,6 +531,9 @@ PlasmoidItem {
                 if (c.passoVolume !== undefined) dock.passoVolume = c.passoVolume;
                 if (c.cliqueMeio !== undefined) dock.cliqueMeio = c.cliqueMeio;
                 dock.animacaoEscolhida = c.animacao || "";
+                dock.corFundo = /^#[0-9a-fA-F]{6}$/.test(c.corFundo || "") ? c.corFundo : "";
+                dock.opacidade = typeof c.opacidade === "number" ? Math.max(0.1, Math.min(1, c.opacidade)) : -1;
+                dock.vidroDesfoque = c.vidro === true;
                 if (c.separatorWidth !== undefined && conf.separatorWidth !== c.separatorWidth) conf.separatorWidth = c.separatorWidth;
                 if (c.separatorColor !== undefined && conf.separatorColor !== c.separatorColor) conf.separatorColor = c.separatorColor;
             } catch (e) {
@@ -657,6 +688,56 @@ PlasmoidItem {
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             height: 1
             color: Tema.rgba(1, 1, 1, 0.08)
+        }
+        // vidro de verdade: o papel de parede que está por trás, desfocado (uma cópia pequenina, por isso
+        // gasta quase nada); a cor e a opacidade escolhidas ficam por cima, como um vidro pintado
+        Item {
+            id: desfoque
+            z: -0.5
+            anchors.fill: parent
+            visible: dock.papelDock !== "" && !vidro.total
+            layer.enabled: visible
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: mascaraVidro
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+            }
+            // onde fica o vidro no ecrã (a janela da Dock está ao centro, encostada em baixo)
+            readonly property point noEcra: {
+                vidro.x; vidro.y; vidro.width; vidro.height; dock.width; dock.height;
+                const p = vidro.mapToItem(null, 0, 0);
+                const w = desfoque.Window.window;
+                const jw = w ? w.width : dock.width, jh = w ? w.height : dock.height;
+                return Qt.point(Math.round((Screen.width - jw) / 2) + p.x, Screen.height - jh + p.y);
+            }
+            Image {
+                id: imgPapel
+                visible: false
+                source: dock.papelDock
+                x: -desfoque.noEcra.x; y: -desfoque.noEcra.y
+                width: Screen.width; height: Screen.height
+                fillMode: Image.PreserveAspectCrop
+                sourceSize: Qt.size(Math.max(64, Math.round(Screen.width / 8)), Math.max(36, Math.round(Screen.height / 8)))
+                asynchronous: true
+                cache: true
+                smooth: true
+            }
+            MultiEffect {
+                source: imgPapel
+                x: imgPapel.x; y: imgPapel.y; width: imgPapel.width; height: imgPapel.height
+                blurEnabled: true
+                blur: 1.0
+                blurMax: 32
+                saturation: 0.15
+            }
+        }
+        Item {
+            id: mascaraVidro
+            anchors.fill: parent
+            visible: false
+            layer.enabled: desfoque.visible
+            Rectangle { anchors.fill: parent; radius: vidro.radius; color: "white" }
         }
         Rectangle {     // sombra suave por baixo do vidro
             z: -1

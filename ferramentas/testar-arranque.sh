@@ -15,12 +15,12 @@ KVM=""; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host"
 echo "aceleração: ${KVM:-nenhuma (lento)}"
 falhas=0
 
-arrancar() {   # arrancar NOME "parâmetros a mais" ESPERA
-    local nome=$1 mais=$2 espera=$3
+arrancar() {   # arrancar NOME "parâmetros a mais" ESPERA [clicar]
+    local nome=$1 mais=$2 espera=$3 clicar=${4:-}
     echo "== $nome"
-    rm -f $T/mon
+    rm -f $T/mon $T/qmp
     qemu-system-x86_64 $KVM -m 4096 -smp 2 -vga virtio -display none -serial file:$C/$nome-serie.txt \
-        -monitor unix:$T/mon,server,nowait -cdrom "$ISO" -kernel $T/vmlinuz -initrd $T/initrd.img \
+        -monitor unix:$T/mon,server,nowait -qmp unix:$T/qmp,server,nowait -device qemu-xhci -device usb-tablet -cdrom "$ISO" -kernel $T/vmlinuz -initrd $T/initrd.img \
         -append "$ARG $mais console=ttyS0,115200 console=tty0" -netdev user,id=n -device virtio-net,netdev=n &
     local q=$!
     local t=0 ultimo=""
@@ -31,6 +31,23 @@ arrancar() {   # arrancar NOME "parâmetros a mais" ESPERA
         [ -f $T/e.ppm ] && convert $T/e.ppm -resize 960x $C/$nome-$t.png 2>/dev/null && ultimo=$C/$nome-$t.png
         echo "  $t s: $(convert $T/e.ppm -colorspace gray -format '%[fx:int(mean*255)]' info: 2>/dev/null) de brilho médio"
     done
+    if [ -n "$clicar" ] && [ -f $T/e.ppm ]; then
+        # o atalho "Instalar o CarinaeOS" na área de trabalho (x 28..148, y 72..200): um duplo clique tem de abrir
+        # o instalador (e um só)
+        cp $T/e.ppm $T/antes.ppm
+        local L A
+        L=$(identify -format '%w' $T/antes.ppm); A=$(identify -format '%h' $T/antes.ppm)
+        python3 "$(dirname "$0")/testes/qmp-clicar.py" $T/qmp $L $A 88 120 2 | sed 's/^/  /'
+        sleep 45
+        echo "screendump $T/e.ppm" | socat - UNIX-CONNECT:$T/mon >/dev/null 2>&1; sleep 2
+        convert $T/e.ppm -resize 960x $C/$nome-instalador.png 2>/dev/null
+        local dif
+        dif=$(compare -metric RMSE $T/antes.ppm $T/e.ppm null: 2>&1 | sed -E 's/.*\((.*)\).*/\1/')
+        echo "  diferença do ecrã depois do duplo clique: $dif"
+        if awk -v d="${dif:-0}" 'BEGIN { exit !(d > 0.05) }'; then echo "  ok   o duplo clique no «Instalar o CarinaeOS» abriu uma janela (ver $nome-instalador.png)"
+        else echo "  FALHA o duplo clique no «Instalar o CarinaeOS» não abriu nada"; falhas=$((falhas + 1)); fi
+        pgrep -af calamares >/dev/null 2>&1 || true
+    fi
     echo "quit" | socat - UNIX-CONNECT:$T/mon >/dev/null 2>&1; sleep 2; kill $q 2>/dev/null
     # o ecrã de entrada é quase todo preto; a área de trabalho tem o papel de parede (claro e colorido)
     local brilho
@@ -40,7 +57,7 @@ arrancar() {   # arrancar NOME "parâmetros a mais" ESPERA
     grep -aE 'carinaeos-ao-vivo|sddm|Failed|FAILED' $C/$nome-serie.txt | tail -8 | sed 's/^/  série: /'
 }
 
-arrancar x11 "" 210
+arrancar x11 "" 210 clicar
 arrancar wayland "carinaeos.sessao=wayland" 210
 echo "FALHAS: $falhas"
 exit $falhas

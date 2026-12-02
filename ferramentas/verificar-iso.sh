@@ -97,5 +97,17 @@ ls "$R/usr/share/xsessions" "$R/usr/share/wayland-sessions" 2>/dev/null | grep '
 [ -f "$R/usr/share/wallpapers/CarinaeOS-Lago/contents/images/2560x1440.jpg" ] && echo "  papel Lago: sim" || { echo "  ERRO: falta o papel Lago"; erros=1; }
 grep -q 'papelClaro": "Lago"' "$R/etc/skel/.config/carinaeos/aparencia.json" && echo "  utilizadores novos: tema claro com o Lago" || { echo "  ERRO: skel"; erros=1; }
 
+echo "== 5) nada pessoal e o que a 1.5 trouxe"
+cmp -s "$R/usr/share/carinaeos/marca/avatar-redondo.png" "$A/ferramentas/neutro/avatar-redondo.png" \
+  && echo "  foto de reserva: o logótipo (nenhuma foto pessoal)" || { echo "  ERRO: a foto de reserva não é a neutra"; erros=1; }
+ls -a "$R/etc/skel" 2>/dev/null | grep -q '^\.face' && { echo "  ERRO: há uma .face no /etc/skel"; erros=1; } || echo "  /etc/skel sem .face"
+grep -q ': 4;   // sem nada guardado' "$R/usr/local/share/carinaeos/shell/shell/areas.js" && grep -q ': 4;   // sem nada guardado' "$R/usr/local/share/carinaeos-wl/shell/shell/areas.js" \
+  && echo "  utilizadores novos: 4 áreas de trabalho" || { echo "  ERRO: áreas de trabalho"; erros=1; }
+grep -q 'definirAparenciaDock' "$R/usr/local/share/carinaeos/configuracoes/configuracoes.py" && echo "  Configurações › Dock › Cor e vidro: sim" || { echo "  ERRO: Cor e vidro da Dock"; erros=1; }
+grep -q 'coresAbertas' "$R/usr/local/share/carinaeos-wl/shell/dock/Faixa.qml" && echo "  lançador: cores e páginas" || { echo "  ERRO: lançador"; erros=1; }
+grep -q '/usr/local/share/carinaeos/configuracoes' "$R/usr/share/carinaeos/boasvindas/boasvindas.py" && echo "  primeiros passos: tema e papel do CarinaeOS" || { echo "  ERRO: primeiros passos"; erros=1; }
+[ -x "$R/usr/lib/carinaeos/juntar" ] && [ -f "$R/usr/share/polkit-1/actions/org.carinaeos.juntar-ver.policy" ] && echo "  Juntar discos: sim" || { echo "  ERRO: Juntar discos"; erros=1; }
+grep -q 'Icon=carinaeos-juntar' "$R/usr/local/share/applications/carinaeos-juntar.desktop" && echo "  ícones novos: sim" || { echo "  ERRO: ícones"; erros=1; }
+
 [ $erros = 0 ] && echo "== A ISO ESTÁ IGUAL AO PC DE REFERÊNCIA" || echo "== HÁ DIFERENÇAS (ver acima)"
 exit $erros

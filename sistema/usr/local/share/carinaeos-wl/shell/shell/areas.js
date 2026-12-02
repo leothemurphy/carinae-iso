@@ -4,7 +4,7 @@
 // Uso: import "../shell/areas.js" as Areas   →   Areas.da(Sistema, n), Areas.mudar(Sistema, n, f)
 .pragma library
 
-var MAX = 4;       // no máximo 4 áreas de trabalho
+var MAX = 8;       // no máximo 8 áreas de trabalho (como a Gravidade X11)
 
 // lido do ficheiro e não de Sistema.shell: lá as listas chegam ao JavaScript como "sequências" do Qt, que
 // não são Array (Array.isArray dava false e tudo o que a área tinha de seu parecia não existir).
@@ -33,7 +33,7 @@ function nome(sis, n) {
 
 function guardadas(sis) {
     var n = _ficheiro(sis).numAreas;
-    return typeof n === "number" && n >= 1 ? Math.min(MAX, Math.floor(n)) : 1;
+    return typeof n === "number" && n >= 1 ? Math.min(MAX, Math.floor(n)) : 4;   // sem nada guardado: 4, como no PC
 }
 
 // lê o ficheiro agora (não o que a Aurora leu há pouco), muda e grava de uma vez

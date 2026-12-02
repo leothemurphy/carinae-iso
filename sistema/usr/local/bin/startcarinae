@@ -23,6 +23,12 @@ fi
 
 PARTILHA="$(cd "$(dirname "$(readlink -f "$0")")/../share/carinaeos" && pwd)"
 mkdir -p "$HOME/.cache/carinaeos" "$HOME/.config/carinaeos"
+
+# primeira entrada depois de instalar (as boas-vindas ainda não foram vistas): uma ~/.face que já lá esteja não foi
+# escolhida pela pessoa (vem do instalador: era o logótipo do Debian). Sai, e aparece o do CarinaeOS até pôr a sua.
+if [ ! -e "$HOME/.config/carinaeos/boas-vindas-vista" ] && ! grep -qw 'boot=live' /proc/cmdline 2>/dev/null; then
+    rm -f "$HOME/.face" "$HOME/.face.icon"
+fi
 REGISTO="$HOME/.cache/carinaeos/sessao.log"
 [ -f "$REGISTO" ] && mv -f "$REGISTO" "$REGISTO.anterior"
 exec >"$REGISTO" 2>&1

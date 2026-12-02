@@ -101,6 +101,7 @@ Window {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: (rato) => {
+            fundo.atalhoEscolhido = -1
             if (rato.button === Qt.RightButton) menu.open(rato.x, rato.y)
             // Supernova › "Clicar no papel de parede": esconder (ou voltar a mostrar) as janelas
             else if ((Sistema.shell || {}).cliqueMesa === "esconder") Sistema.alternarMesa()
@@ -111,6 +112,16 @@ Window {
     // da ISO); no sistema instalado nunca aparece.
     readonly property bool aoVivo: principal && (Sistema.lerTexto(Sistema.casa + "/.config/carinaeos/ao-vivo") || "").trim() === "sim"
     // os dois atalhos da sessão ao vivo: instalar, e restaurar uma cópia guardada nas Atualizações
+    // os atalhos da sessão ao vivo (Instalar, Restaurar): qual está escolhido e o que está a abrir
+    property int atalhoEscolhido: -1
+    property string atalhoAbrir: ""
+    function abrirAtalho(cmd) {
+        if (fundo.atalhoAbrir === cmd) return;
+        fundo.atalhoAbrir = cmd;
+        Sistema.executar(cmd);
+        esperaAtalho.restart();
+    }
+    Timer { id: esperaAtalho; interval: 6000; onTriggered: fundo.atalhoAbrir = "" }
     Column {
         visible: fundo.aoVivo
         x: 28; y: 72
@@ -121,13 +132,17 @@ Window {
                 { nome: "Restaurar uma cópia", icone: "carinaeos-restaurar", cmd: "exec carinaeos-restaurar" }
             ]
             delegate: Item {
+                id: atalho
                 required property var modelData
+                required property int index
                 width: 120; height: 128
+                readonly property bool escolhido: fundo.atalhoEscolhido === index
                 Rectangle {
                     anchors.fill: parent
                     radius: 14
-                    color: rato.containsMouse ? Qt.rgba(1, 1, 1, 0.18) : "transparent"
-                    border.width: rato.containsMouse ? 1 : 0; border.color: Qt.rgba(1, 1, 1, 0.35)
+                    color: atalho.escolhido ? Qt.rgba(0.49, 0.30, 1, 0.35) : (rato.containsMouse ? Qt.rgba(1, 1, 1, 0.18) : "transparent")
+                    border.width: atalho.escolhido || rato.containsMouse ? 1 : 0
+                    border.color: atalho.escolhido ? Qt.rgba(0.75, 0.65, 1, 0.9) : Qt.rgba(1, 1, 1, 0.35)
                 }
                 C.Icon {
                     id: icone
@@ -145,12 +160,21 @@ Window {
                     color: "white"; font.pixelSize: 13; font.bold: true
                     style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.55)
                 }
+                // como um ícone da área de trabalho: um clique escolhe, duplo clique (ou Enter) abre — e só uma
+                // vez: um segundo clique logo a seguir não abre outro instalador por cima do primeiro
                 MouseArea {
                     id: rato
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: Sistema.executar(modelData.cmd)
+                    onClicked: fundo.atalhoEscolhido = atalho.index
+                    onDoubleClicked: fundo.abrirAtalho(atalho.modelData.cmd)
+                }
+                Text {
+                    visible: fundo.atalhoAbrir === atalho.modelData.cmd
+                    anchors.top: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
+                    text: "A abrir…"; color: "white"; font.pixelSize: 12
+                    style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.55)
                 }
             }
         }

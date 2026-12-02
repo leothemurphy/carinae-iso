@@ -105,6 +105,11 @@ def main():
         if os.path.isdir(os.path.join(tmp, d)):
             shutil.copytree(os.path.join(tmp, d), os.path.join(DEST, d), symlinks=True)
     shutil.rmtree(tmp)
+    # o que é pessoal no PC e na ISO tem de ser neutro: a foto de reserva (no PC é a do dono) passa a ser o logótipo
+    for rel in ('usr/share/carinaeos/marca/avatar-redondo.png',):
+        neutro = os.path.join(AQUI, 'neutro', os.path.basename(rel))
+        if os.path.exists(os.path.join(DEST, rel)) and os.path.exists(neutro):
+            shutil.copy2(neutro, os.path.join(DEST, rel))
     os.makedirs(os.path.join(DEST, 'usr/share/carinaeos'), exist_ok=True)
     with open(os.path.join(DEST, 'usr/share/carinaeos/sessoes-escondidas.txt'), 'w') as f:
         f.write('\n'.join(sorted(ESCONDER)) + '\n')

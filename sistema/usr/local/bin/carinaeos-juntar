@@ -1,0 +1,3 @@
+#!/bin/sh
+# CarinaeOS — Juntar discos (várias partições como um só disco, com o MergerFS)
+exec python3 /usr/local/share/carinaeos/juntar/juntar.py "$@"

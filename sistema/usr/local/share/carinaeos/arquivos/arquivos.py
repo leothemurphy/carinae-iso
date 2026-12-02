@@ -179,6 +179,34 @@ ICONES_EXT = {
 }
 
 
+def ler_juntos():
+    """Os discos juntos (Juntar discos): /etc/carinaeos/juntos.json."""
+    try:
+        with open('/etc/carinaeos/juntos.json', encoding='utf-8') as f:
+            j = json.load(f)
+        return j if isinstance(j, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def uso_de(ponto):
+    """(ocupado de 0 a 1, «X livres de Y») de um disco montado; (-1, '') se não se sabe."""
+    try:
+        st = os.statvfs(ponto)
+        total, livre = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+        if not total:
+            return -1, ''
+        return round(1 - livre / total, 2), '%s livres de %s' % (tamanho_legivel(livre), tamanho_legivel(total))
+    except OSError:
+        return -1, ''
+
+
+def parte_de_junto(ponto):
+    """Uma partição que faz parte de um disco junto (aparece o disco junto, não ela sozinha)."""
+    ponto = ponto or ''
+    return ponto.startswith('/mnt/carinaeos-discos/') or ponto.startswith('/media/juntos/')
+
+
 def tamanho_legivel(n):
     """1234567 -> '1,2 MB' (como o Explorador)."""
     if n is None:
@@ -769,8 +797,22 @@ class Arquivos(QObject):
             self._nav_cache = nova
             self.navMudou.emit()
 
+    def _medir_rede(self, ponto):
+        """O espaço de uma partilha de rede: medido em segundo plano (um servidor lento não prende a janela)."""
+        self._uso_rede_t[ponto] = time.time()
+
+        def medir():
+            self._uso_rede[ponto] = uso_de(ponto)
+            QMetaObject.invokeMethod(self, '_navDeFundo', Qt.QueuedConnection)
+        threading.Thread(target=medir, daemon=True).start()
+
+    @Slot()
+    def _navDeFundo(self):
+        self._pedir_nav()
+
     def __init__(self):
         super().__init__()
+        self._uso_rede, self._uso_rede_t = {}, {}
         self._nav_cache = []
         self._nav_relogio = QTimer(self)
         self._nav_relogio.setSingleShot(True)
@@ -2620,17 +2662,30 @@ class Arquivos(QObject):
                             etiqueta=True, etqIndice=i, padrao=bool(e.get('padrao'))))
         nav.append(dict(nome='Nova etiqueta…', acao='novaEtiqueta', icone='list-add', nivel=0))
         nav.append(dict(separador=True))
+        # o espaço do disco do sistema (onde estão também as pastas da pessoa): a barra por baixo de "Este computador"
+        uso, txt = uso_de(HOME)
         nav.append(dict(nome='Este computador', caminho='carinae:computador', icone='win:computador', nivel=0,
-                        grupo='computador'))
+                        grupo='computador', uso=uso, usoTexto=txt))
         for d in self._unidades(rapido=True):
-            if d['montado']:
-                nav.append(dict(nome=d['nome'], caminho=d['ponto'], icone=d['icone'], nivel=1, grupo='computador'))
+            # as partições de um disco junto não aparecem sozinhas: aparece o disco junto
+            if d['montado'] and not parte_de_junto(d.get('ponto')):
+                nav.append(dict(nome=d['nome'], caminho=d['ponto'], icone=d['icone'], nivel=1, grupo='computador',
+                                uso=round(d.get('usado') or 0, 2), usoTexto=d.get('texto') or ''))
+        # os discos juntos (Juntar discos: várias partições como um só disco)
+        for j in ler_juntos():
+            if j.get('ponto') and os.path.ismount(j['ponto']):
+                uso, txt = uso_de(j['ponto'])
+                nav.append(dict(nome=j.get('nome') or 'Disco junto', caminho=j['ponto'], icone='win:disco', nivel=1,
+                                grupo='computador', uso=uso, usoTexto=txt))
         nav.append(dict(nome='Rede', caminho='carinae:rede', icone='win:rede', nivel=0, grupo='rede'))
         for i, r in enumerate(self._redes):
             ponto = self._ponto_gvfs(r.get('url', ''))
             ligado = bool(ponto) and gvfs_ligado(ponto)
+            uso, txt = self._uso_rede.get(ponto, (-1, '')) if ligado else (-1, '')
+            if ligado and time.time() - self._uso_rede_t.get(ponto, 0) > 60:
+                self._medir_rede(ponto)
             nav.append(dict(nome=r.get('nome') or r['url'], caminho=ponto if ligado else '', icone='win:disco-rede',
-                            nivel=1, grupo='rede', rede=True, redeIndice=i, ligado=ligado))
+                            nivel=1, grupo='rede', rede=True, redeIndice=i, ligado=ligado, uso=uso, usoTexto=txt))
         return nav
 
     FIXADAS = os.path.join(HOME, '.config/carinaeos/arquivos-fixadas.json')
@@ -2699,8 +2754,14 @@ class Arquivos(QObject):
                 if d['montado'] and (c == d['ponto'] or c.startswith(d['ponto'].rstrip('/') + '/')):
                     if len(d['ponto']) >= len(base):
                         base = d['ponto']
+            n = ic = None
+            for j in ler_juntos():
+                pj = (j.get('ponto') or '').rstrip('/')
+                if pj and (c == pj or c.startswith(pj + '/')):
+                    base, n, ic = pj, j.get('nome') or os.path.basename(pj), 'win:disco'
             partes.append(dict(nome='Este computador', caminho='carinae:computador', icone='win:computador'))
-            n, ic = self._nome_unidade(base)
+            if not n:
+                n, ic = self._nome_unidade(base)
             partes.append(dict(nome=n or ('Sistema' if base == '/' else os.path.basename(base)), caminho=base,
                                icone=ic or 'win:disco'))
         resto = c[len(base):].strip('/')
@@ -2741,7 +2802,8 @@ class Arquivos(QObject):
                 dict(nome=os.path.basename(x), caminho=x, icone=icone_de(x, True)) for x in self._fixadas()
                 if e_rede(x) or os.path.isdir(x)], recentes=self._recentes())
         elif c == 'carinae:computador':
-            self._pagina_dados = dict(pastas=self.pastas_utilizador(), unidades=self._unidades(),
+            self._pagina_dados = dict(pastas=self.pastas_utilizador(),
+                                      unidades=[d for d in self._unidades() if not parte_de_junto(d.get('ponto'))],
                                       redes=self.redes)
         elif c == 'carinae:rede':
             self._pagina_dados = dict(redes=self.redes, servidores=self._servidores, aProcurar=True)
@@ -3184,6 +3246,15 @@ class Arquivos(QObject):
             cam = self._itens[indice]['caminho']
         else:
             cam = self._caminho
+        self._detalhes_de(cam)
+
+    @Slot(str)
+    def detalhesCaminho(self, cam):
+        """Propriedades de um sítio da coluna da esquerda (um disco, um disco junto, uma pasta)."""
+        if cam and not cam.startswith('carinae:'):
+            self._detalhes_de(cam)
+
+    def _detalhes_de(self, cam):
         try:
             st = os.stat(cam)
         except OSError:
@@ -3202,6 +3273,36 @@ class Arquivos(QObject):
                  acedido=time.strftime('%d/%m/%Y, %H:%M', time.localtime(st.st_atime)),
                  permissoes=oct(st.st_mode & 0o777)[2:], dono=dono,
                  somenteLeitura=not os.access(cam, os.W_OK), oculto=os.path.basename(cam).startswith('.'))
+        if pasta and os.path.ismount(cam):
+            # um disco (ou um disco junto): o espaço vem do próprio disco, sem contar ficheiro a ficheiro
+            fs, dev = '', ''
+            try:
+                with open('/proc/self/mountinfo', encoding='utf-8') as f:
+                    for ln in f:
+                        a, _, b = ln.partition(' - ')
+                        if a.split()[4].replace('\\040', ' ') == cam:
+                            fs, dev = b.split()[0], b.split()[1]
+            except (OSError, IndexError):
+                pass
+            junto = next((j for j in ler_juntos() if (j.get('ponto') or '').rstrip('/') == cam.rstrip('/')), None)
+            try:
+                sv = os.statvfs(cam)
+                total, livre = sv.f_blocks * sv.f_frsize, sv.f_bavail * sv.f_frsize
+                usado = max(0, total - sv.f_bfree * sv.f_frsize)
+                d.update(tamanho='%s ocupados' % tamanho_legivel(usado),
+                         espaco='%s livres de %s (%d%% ocupado)' % (tamanho_legivel(livre), tamanho_legivel(total),
+                                                                  round(100 * (1 - livre / total)) if total else 0))
+            except OSError:
+                pass
+            if junto:
+                partes = ', '.join(p.get('pasta') or p.get('etiqueta') or os.path.basename(p.get('dispositivo', ''))
+                                   for p in junto.get('particoes', []))
+                d.update(tipo='Disco junto (%d partições)' % len(junto.get('particoes', [])), conteudo='Partições: ' + partes,
+                         sistema='MergerFS')
+            else:
+                d.update(tipo='Disco', sistema=(fs + ('  ·  ' + dev if dev.startswith('/dev/') else '')).strip())
+            self.detalhesProntos.emit(d)
+            return
         self.detalhesProntos.emit(d)
         if pasta:
             def contar():

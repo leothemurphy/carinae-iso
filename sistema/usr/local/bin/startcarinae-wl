@@ -13,6 +13,12 @@ fi
 
 C="$HOME/.cache/carinaeos"
 mkdir -p "$C" "$HOME/.config/carinaeos"
+
+# primeira entrada depois de instalar (as boas-vindas ainda não foram vistas): uma ~/.face que já lá esteja não foi
+# escolhida pela pessoa (vem do instalador: era o logótipo do Debian). Sai, e aparece o do CarinaeOS até pôr a sua.
+if [ ! -e "$HOME/.config/carinaeos/boas-vindas-vista" ] && ! grep -qw 'boot=live' /proc/cmdline 2>/dev/null; then
+    rm -f "$HOME/.face" "$HOME/.face.icon"
+fi
 REG="$C/sessao-wl.log"
 [ -f "$REG" ] && mv -f "$REG" "$REG.anterior"
 exec >"$REG" 2>&1

@@ -922,6 +922,79 @@ ApplicationWindow {
                         }
                     }
                 }
+                // ===== Dock › Cor e vidro =====
+                Grupo {
+                    visible: janela.pagina === "dock"
+                    titulo: "Cor e vidro"
+                    // a cor do fundo: a do modelo, tons escuros e alguns claros (ou uma à escolha, em #rrggbb)
+                    Item {
+                        width: parent.width; height: corCol.implicitHeight + 28
+                        Column {
+                            id: corCol
+                            x: 16; y: 14; width: parent.width - 32
+                            spacing: 10
+                            Text { text: "Cor do fundo"; color: janela.texto; font.pixelSize: 14 }
+                            Flow {
+                                width: parent.width
+                                spacing: 8
+                                Repeater {
+                                    model: [["", "Do modelo"],
+                                            ["#0b0b0f", "Preto"], ["#16161d", "Grafite"], ["#1d1b2e", "Roxo escuro"], ["#2a1f45", "Lótus noite"],
+                                            ["#0f1d2b", "Azul noite"], ["#10221c", "Verde floresta"], ["#2a1616", "Vinho"], ["#262626", "Cinzento"],
+                                            ["#7c4dff", "Lótus"], ["#3a8dde", "Azul"], ["#f2f2f7", "Branco"], ["#e9e3ff", "Lilás"]]
+                                    delegate: Rectangle {
+                                        id: amostra
+                                        required property var modelData
+                                        readonly property bool escolhida: (janela.e.corFundo || "") === modelData[0]
+                                        width: modelData[0] === "" ? textoModelo.implicitWidth + 24 : 30; height: 30; radius: 15
+                                        color: modelData[0] === "" ? Tema.rgba(1, 1, 1, 0.08) : modelData[0]
+                                        border.width: escolhida ? 3 : 1
+                                        border.color: escolhida ? janela.realce : Tema.rgba(1, 1, 1, 0.25)
+                                        Text { id: textoModelo; visible: amostra.modelData[0] === ""; anchors.centerIn: parent; text: amostra.modelData[1]; color: janela.texto; font.pixelSize: 12 }
+                                        ToolTip.visible: corRato.containsMouse && amostra.modelData[0] !== ""; ToolTip.text: amostra.modelData[1]; ToolTip.delay: 500
+                                        MouseArea { id: corRato; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                    onClicked: ajustes.definirAparenciaDock("corFundo", amostra.modelData[0]) }
+                                    }
+                                }
+                                // uma cor à escolha
+                                Rectangle {
+                                    width: 118; height: 30; radius: 15
+                                    color: Tema.rgba(1, 1, 1, 0.06)
+                                    border.width: 1; border.color: campoCor.activeFocus ? janela.realce : Tema.rgba(1, 1, 1, 0.25)
+                                    TextInput {
+                                        id: campoCor
+                                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        color: janela.texto; font.pixelSize: 13
+                                        maximumLength: 7
+                                        text: janela.e.corFundo || ""
+                                        validator: RegularExpressionValidator { regularExpression: /#?[0-9a-fA-F]{0,6}/ }
+                                        onAccepted: ajustes.definirAparenciaDock("corFundo", (text.startsWith("#") ? text : "#" + text))
+                                        Text { visible: !campoCor.text && !campoCor.activeFocus; anchors.verticalCenter: parent.verticalCenter
+                                               text: "#rrggbb ↵"; color: janela.suave; font.pixelSize: 13 }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Linha {
+                        titulo: "Opacidade"
+                        sub: (janela.e.opacidade === undefined || janela.e.opacidade < 0) ? "A do modelo" : Math.round(janela.e.opacidade * 100) + "%"
+                        Botao { texto: "Do modelo"; visible: janela.e.opacidade !== undefined && janela.e.opacidade >= 0; onCarregado: ajustes.definirAparenciaDock("opacidade", -1) }
+                        Deslizante { from: 0.1; to: 1; stepSize: 0.05; alvo: (janela.e.opacidade !== undefined && janela.e.opacidade >= 0) ? janela.e.opacidade : 0.85
+                                     onMoved: ajustes.definirAparenciaDock("opacidade", Math.round(value * 100) / 100) }
+                    }
+                    Linha {
+                        titulo: "Vidro"
+                        sub: "O papel de parede aparece desfocado por trás da Dock. Com pouca opacidade parece vidro fosco."
+                        Switch { checked: !!janela.e.vidro; onToggled: ajustes.definirAparenciaDock("vidro", checked) }
+                    }
+                    Linha {
+                        visible: janela.e.estilo === "icones"
+                        titulo: "O modelo «Só ícones» não tem fundo"
+                        sub: "Para ver a cor e o vidro, escolha outro modelo."
+                    }
+                }
                 Grupo {
                     visible: janela.pagina === "dock" && janela.e.estilo !== "windows"
                     titulo: "Animação ao passar o mouse"

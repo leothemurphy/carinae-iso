@@ -126,6 +126,13 @@ sysconfigSetup: false
 EOT
 sed -i -E 's/(pam_unix\.so) obscure /\1 minlen=4 /' /etc/pam.d/common-password
 
+# ---- sem foto de outra marca: nada de .face no /etc/skel (os utilizadores novos ficam com o logótipo do
+# CarinaeOS até porem a sua). Para o registo da construção: de onde poderia vir uma foto do Debian.
+rm -f /etc/skel/.face /etc/skel/.face.icon
+echo "foto: /etc/skel: $(ls -a /etc/skel | tr '\n' ' ')"
+grep -niE 'avatar|face|icon' /etc/calamares/modules/users.conf 2>/dev/null | sed 's/^/foto: users.conf: /' || true
+ls /usr/share/pixmaps/faces /var/lib/AccountsService/icons 2>/dev/null | sed 's/^/foto: /' || true
+
 # ---- caches (ícones, menus, letras) ------------------------------------------------------------------
 for t in /usr/share/icons/* /usr/local/share/icons/*; do
   [ -f "$t/index.theme" ] && gtk-update-icon-cache -qtf "$t" 2>/dev/null || true
