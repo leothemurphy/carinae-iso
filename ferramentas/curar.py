@@ -29,6 +29,7 @@ ENTRA = [r'^usr/local/bin/(carinae|carinaeos|startcarinae|gravidade|aurora|eta)'
          r'^usr/share/carinaeos/',
          r'^usr/share/applications/carinae',
          r'^usr/share/icons/(WhiteSur|WhiteSur-dark|WhiteSur-light|CarinaeOS|default|breeze|breeze-dark)/',
+         r'^usr/share/icons/CarinaeOS-Cursor[^/]*/',   # os cursores (o ecrã de entrada e as Configurações usam-nos)
          r'^usr/share/icons/hicolor/.*carinae',
          r'^usr/share/themes/WhiteSur',
          r'^usr/share/wallpapers/CarinaeOS-',
@@ -70,6 +71,7 @@ ENTRA = [r'^usr/local/bin/(carinae|carinaeos|startcarinae|gravidade|aurora|eta)'
          r'^etc/systemd/system/carinaeos-(convidado|escudo|escudo-socorro|firewall)\.service$',
          r'^etc/systemd/user/carinaeos-calendarios\.service\.d/',
          r'^etc/systemd/zram-generator\.conf$',
+         r'^etc/systemd/journald\.conf\.d/50-carinaeos',
          r'^etc/xdg/autostart/carinaeos-',
          r'^etc/xdg/(fastfetch/|mimeapps\.list$|kdeglobals$|Kvantum/)',
          r'^etc/X11/default-display-manager$']
@@ -110,10 +112,37 @@ def main():
         if os.path.isdir(os.path.join(tmp, d)):
             shutil.copytree(os.path.join(tmp, d), os.path.join(DEST, d), symlinks=True)
     shutil.rmtree(tmp)
+    # ATENÇÃO (22/12): estes ficheiros substituem os do PC por inteiro. Se o PC mudar um deles, é preciso fundir
+    # outra vez (git merge-file com a versão do PC de antes), senão a ISO volta à versão antiga — foi o que
+    # aconteceu ao menu do botão direito, às Configurações e ao startcarinae entre 02/12 e 22/12.
+    # O curar.py avisa: ver «so-iso mais antigos do que o PC» no relatório.
     # ferramentas/so-iso/: o que a ISO tem de ter diferente do PC e que uma varredura nova não pode desfazer —
     # a foto de reserva (no PC é a do dono; na ISO é o logótipo) e os acertos que só contam num sistema acabado
     # de instalar ou na sessão ao vivo (Primeiros passos, atalho Instalar, 4 áreas, Cor e vidro da Dock…)
     so_iso = os.path.join(AQUI, 'so-iso')
+    # a versão do PC com que cada acerto foi fundido (so-iso-base.txt): se o PC já tem outra, a ISO ia
+    # voltar atrás nesse ficheiro — avisa (e fica no relatório) para se fundir outra vez
+    import hashlib
+    bases = {}
+    try:
+        for ln in open(os.path.join(AQUI, 'so-iso-base.txt'), encoding='utf-8'):
+            if '  ' in ln.strip():
+                m5, rel = ln.strip().split('  ', 1)
+                bases[rel] = m5
+    except OSError:
+        pass
+    desatualizados = []
+    for raiz, _, fichs in os.walk(so_iso):
+        for n in fichs:
+            rel = os.path.relpath(os.path.join(raiz, n), so_iso)
+            pc = os.path.join(DEST, rel)
+            m5pc = hashlib.md5(open(pc, 'rb').read()).hexdigest() if os.path.isfile(pc) else None
+            m5so = hashlib.md5(open(os.path.join(raiz, n), 'rb').read()).hexdigest()
+            # (se o PC já tem igual ao acerto — p. ex. a mudança foi instalada lá — não há nada a fundir)
+            if m5pc and rel in bases and m5pc != bases[rel] and m5pc != m5so:
+                desatualizados.append(rel)
+    for rel in desatualizados:
+        print('AVISO: o PC mudou %s depois da última fusão do acerto da ISO (ferramentas/so-iso): fundir outra vez' % rel)
     for raiz, _, fichs in os.walk(so_iso):
         for n in fichs:
             org = os.path.join(raiz, n)

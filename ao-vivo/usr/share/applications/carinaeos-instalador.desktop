@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Instalar o CarinaeOS
+Comment=Instala o CarinaeOS neste computador
+Exec=carinaeos-instalador
+Icon=carinaeos
+Terminal=false
+Categories=System;
+Keywords=instalar;instalador;disco;install;
+StartupWMClass=carinaeos-instalador

@@ -1,0 +1,13 @@
+1f3ca55135e8807ec7be098abcfef7c8  usr/local/bin/startcarinae
+97a2630ac34744a7cca54413f0e9312b  usr/local/bin/startcarinae-wl
+b11f75b5b23a62afeee57b88652f63fc  usr/local/share/carinaeos-wl/shell/shell/Fundo.qml
+21a7fbf32c43a3a9e8037b59da73877e  usr/local/share/carinaeos-wl/shell/shell/areas.js
+d3f5c4089c2e9ef8bdc79e28078dd05c  usr/local/share/carinaeos/configuracoes/Main.qml
+a131b5c7bb9edbfd786da8a3e9ff405b  usr/local/share/carinaeos/configuracoes/configuracoes.py
+235bdcb1956c2a31362693e2ba315efd  usr/local/share/carinaeos/shell/shell/Fundo.qml
+21a7fbf32c43a3a9e8037b59da73877e  usr/local/share/carinaeos/shell/shell/areas.js
+7c3c67a8b1533bfd0f7bdea8d4164b36  usr/share/carinaeos/boasvindas/Main.qml
+7bdf520718fb6570e6509882c5067a7d  usr/share/carinaeos/boasvindas/boasvindas.py
+14877be5be0edd341d26f08f291c4c88  usr/share/carinaeos/marca/avatar-redondo.png
+cede5e6d921bf1140dc2253abd795132  usr/local/share/carinaeos/restaurar/restaurar.py
+730dea5efca5469a04307db6b7ac5195  usr/local/share/carinaeos/restaurar/Main.qml

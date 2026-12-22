@@ -96,45 +96,13 @@ for app in com.google.Chrome org.chromium.Chromium com.brave.Browser com.microso
   flatpak override --system "$app" --filesystem=~/.local/share/applications:create --filesystem=~/.local/share/icons:create || true
 done
 
-# ---- instalador (Calamares) ------------------------------------------------------------------------
-sed -i 's/^branding: .*/branding: carinaeos/' /etc/calamares/settings.conf
-for f in /usr/share/applications/calamares-install-debian.desktop /etc/xdg/autostart/calamares-desktop-icon.desktop; do
-  [ -f "$f" ] || continue
-  sed -i -E 's/^Name=.*/Name=Instalar o CarinaeOS/; s/^Icon=.*/Icon=carinaeos/; /^Name\[/d' "$f"
-done
-python3 - <<'EOT'
-import re
-p = '/etc/calamares/modules/users.conf'
-s = open(p).read()
-s = re.sub(r'passwordRequirements:.*?(?=\n\S|\Z)', """passwordRequirements:
-    nonempty: true
-    minLength: 4
-    maxLength: -1
-allowWeakPasswords: true
-allowWeakPasswordsDefault: true""", s, flags=re.S)
-if '    - sambashare' not in s:
-    s = s.replace('    - bluetooth\n', '    - bluetooth\n    - sambashare\n', 1)
-if 'hostname:' not in s:
-    s += '\nhostname:\n    location: EtcFile\n    writeHostsFile: true\n    template: "${first}-carinaeos"\n'
-open(p, 'w').write(s)
-EOT
-mkdir -p /etc/calamares/modules
-cat > /etc/calamares/modules/displaymanager.conf <<'EOT'
-displaymanagers:
-  - sddm
-defaultDesktopEnvironment:
-    executable: "startcarinae"
-    desktopFile: "carinae"
-basicSetup: false
-sysconfigSetup: false
-EOT
+# ---- senhas: no mínimo 4 caracteres (como o instalador do CarinaeOS e o PC) ----------------------------
 sed -i -E 's/(pam_unix\.so) obscure /\1 minlen=4 /' /etc/pam.d/common-password
 
 # ---- sem foto de outra marca: nada de .face no /etc/skel (os utilizadores novos ficam com o logótipo do
 # CarinaeOS até porem a sua). Para o registo da construção: de onde poderia vir uma foto do Debian.
 rm -f /etc/skel/.face /etc/skel/.face.icon
 echo "foto: /etc/skel: $(ls -a /etc/skel | tr '\n' ' ')"
-grep -niE 'avatar|face|icon' /etc/calamares/modules/users.conf 2>/dev/null | sed 's/^/foto: users.conf: /' || true
 ls /usr/share/pixmaps/faces /var/lib/AccountsService/icons 2>/dev/null | sed 's/^/foto: /' || true
 
 # ---- caches (ícones, menus, letras) ------------------------------------------------------------------

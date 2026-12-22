@@ -1,0 +1,3 @@
+# o GRUB para computadores em modo BIOS. Fica numa lista à parte porque o live-build descarrega cada lista
+# com um «apt-get install» próprio, e o grub-pc não pode ir no mesmo que o grub-efi-amd64 (um exclui o outro).
+grub-pc

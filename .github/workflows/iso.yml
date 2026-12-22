@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['VERSAO', 'construir.sh', 'config/**', 'ao-vivo/**', 'apps-proprias/**', 'sistema/**', 'arte/**', 'auto/**', 'ferramentas/verificar-iso.sh', 'ferramentas/testar-arranque.sh', '.github/workflows/iso.yml']
+    paths: ['VERSAO', 'construir.sh', 'config/**', 'ao-vivo/**', 'apps-proprias/**', 'sistema/**', 'arte/**', 'auto/**', 'ferramentas/verificar-iso.sh', 'ferramentas/testar-arranque.sh', 'ferramentas/testar-instalador.sh', '.github/workflows/iso.yml']
 
 permissions:
   contents: write
@@ -63,6 +63,22 @@ jobs:
           done
           exit $r
 
+      - name: Instalar a ISO em máquinas virtuais (UEFI, ao lado do Windows, BIOS) e arrancar do disco
+        if: success() || failure()
+        timeout-minutes: 150
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q ovmf ntfs-3g dosfstools fdisk >/dev/null
+          df -h / | tail -1
+          sudo ./ferramentas/testar-instalador.sh carinaeos-amd64.hybrid.iso | tee instalacao.txt
+          r=${PIPESTATUS[0]}
+          sudo chown -R "$USER" capturas-instalacao || true
+          for f in capturas-instalacao/*-instalado-240.png capturas-instalacao/*-preso.png; do
+            [ -f "$f" ] || continue
+            convert "$f" -resize 800x -quality 70 /tmp/c.jpg 2>/dev/null || continue
+            echo "@foto $(basename "$f" .png)"; base64 -w3000 /tmp/c.jpg; echo "@fim"
+          done
+          exit $r
+
       - name: Registo da construção (em caso de erro)
         if: failure()
         run: |
@@ -70,16 +86,18 @@ jobs:
           tail -120 construir.log || true
 
       - name: Dividir e calcular somas
+        if: github.ref == 'refs/heads/main'   # noutros ramos (testes) constrói e testa, mas não publica
         run: |
           V=$(head -1 VERSAO | tr -d ' \n')
           N=CarinaeOS-$V-amd64.iso
           mv carinaeos-amd64.hybrid.iso $N
-          rm -rf capturas-vm
+          rm -rf capturas-vm capturas-instalacao
           sha256sum $N > $N.sha256
           split -b 1900M -d $N $N.parte
           ls -lh
 
       - name: Publicar
+        if: github.ref == 'refs/heads/main'   # noutros ramos (testes) constrói e testa, mas não publica
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -89,10 +107,10 @@ jobs:
           [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && TAG=$TAG-teste-$GITHUB_RUN_NUMBER
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true     # a mesma versão, montada de novo
           gh release create "$TAG" --title "CarinaeOS $V$([ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && echo " (teste $GITHUB_RUN_NUMBER)")" \
-            --prerelease --notes-file notas-da-versao.md $N.parte* $N.sha256 verificacao.txt arranque.txt
+            --prerelease --notes-file notas-da-versao.md $N.parte* $N.sha256 verificacao.txt arranque.txt instalacao.txt
 
       - name: Deixar só a versão atual
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

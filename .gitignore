@@ -15,3 +15,5 @@
 *.iso
 *.log
 *.parte*
+__pycache__/
+*.pyc

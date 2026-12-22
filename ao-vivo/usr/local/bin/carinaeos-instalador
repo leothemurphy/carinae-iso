@@ -1,0 +1,6 @@
+#!/bin/sh
+# CarinaeOS — abre o instalador (só existe na sessão ao vivo da ISO). Um de cada vez.
+if pgrep -f '/usr/local/share/carinaeos/instalador/instalador.py' >/dev/null 2>&1; then
+    exit 0
+fi
+exec python3 /usr/local/share/carinaeos/instalador/instalador.py "$@"

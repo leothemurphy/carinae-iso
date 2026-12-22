@@ -8,14 +8,14 @@ export LC_ALL=C
 A=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf $T' EXIT
 tar xzf "$1" -C $T v/pacotes.txt v/pacotes-manuais.txt
-EXC='^(nvidia|libnvidia|virtualbox|linux-(image|headers)-[0-9]|linux-headers-amd64|grub-efi|gcc|g\+\+|cpp-|cmake|build-essential|make$|automake|autoconf|pkg-config|chatgpt|claude-desktop|proton-pass|alwaysclean|gdm3|gnome-shell|gnome-session|plasma-|kde-plasma|task-|adb$|android-|debootstrap|gdb$|npm$|xserver-xorg-video-nvidia|firmware-nvidia|glx-alternative|nvidia-|dkms|intel-microcode$|libwlroots-|libdisplay-info3$)|craft|-dev$|-dev-tools$|-doc$|^(cargo$|rustc$|rust-|libstd-rust|clang|libclang|lld-|llvm-|binutils-mingw|mingw-|gcc-mingw|g\+\+-mingw|libz-mingw|wine|libwine|sunshine|termius|twindesk|helium-bin|home-assistant-installer|evdi-dkms|libevdi|carinae-documentos$|carinae-planilha$|carinae-dossie$|avanti$)'
+EXC='^(calamares|nvidia|libnvidia|virtualbox|linux-(image|headers)-[0-9]|linux-headers-amd64|grub-efi|gcc|g\+\+|cpp-|cmake|build-essential|make$|automake|autoconf|pkg-config|chatgpt|claude-desktop|proton-pass|alwaysclean|gdm3|gnome-shell|gnome-session|plasma-|kde-plasma|task-|adb$|android-|debootstrap|gdb$|npm$|xserver-xorg-video-nvidia|firmware-nvidia|glx-alternative|nvidia-|dkms|intel-microcode$|libwlroots-|libdisplay-info3$)|craft|-dev$|-dev-tools$|-doc$|^(cargo$|rustc$|rust-|libstd-rust|clang|libclang|lld-|llvm-|binutils-mingw|mingw-|gcc-mingw|g\+\+-mingw|libz-mingw|wine|libwine|sunshine|termius|twindesk|helium-bin|home-assistant-installer|evdi-dkms|libevdi|carinae-documentos$|carinae-planilha$|carinae-dossie$|avanti$)'
 awk -F'\t' '$3 ~ /^ii/ {print $1}' $T/v/pacotes.txt | sed 's/:amd64$//;s/:i386$//' | sort -u > $T/inst
 grep -vE "$EXC" $T/v/pacotes-manuais.txt > $T/l
 for d in $(grep -E -- '-dev$' $T/v/pacotes-manuais.txt); do grep -E "^${d%-dev}[0-9a-z.-]*$" $T/inst | grep -vE -- '-dev$|-doc$|-dev-' || true; done >> $T/l
 { echo "# CarinaeOS - os pacotes do sistema: os mesmos que estão no PC de referência (gerado por"
   echo "# ferramentas/pacotes.sh a partir da varredura), mais o que só a ISO precisa (sessão ao vivo e instalador)."
   echo; echo "# ---- só a ISO ----"
-  echo "live-boot live-config live-config-systemd user-setup sudo live-tools calamares calamares-settings-debian"
+  echo "live-boot live-config live-config-systemd user-setup sudo live-tools squashfs-tools ntfs-3g dosfstools"
   echo "breeze-cursor-theme"
   echo; echo "# ---- a base gráfica (no PC vieram como dependências; aqui ficam explícitas) ----"
   echo "xserver-xorg xserver-xorg-input-all xserver-xorg-video-all x11-xkb-utils xinit xdg-desktop-portal"

@@ -102,7 +102,8 @@ Window {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: (rato) => {
             fundo.atalhoEscolhido = -1
-            if (rato.button === Qt.RightButton) menu.open(rato.x, rato.y)
+            menuFundo.fechar()   // CarinaeOS-menufundo
+            if (rato.button === Qt.RightButton) menuFundo.abrir(rato.x, rato.y)   // CarinaeOS-menufundo-troca
             // Supernova › "Clicar no papel de parede": esconder (ou voltar a mostrar) as janelas
             else if ((Sistema.shell || {}).cliqueMesa === "esconder") Sistema.alternarMesa()
         }
@@ -130,7 +131,7 @@ Window {
             model: [
                 // (o que acontece fica em ~/.cache/carinaeos/atalhos.log). Sem "exec": o pkexec do instalador recusa-se
                 // a correr se o processo que o chamou já morreu ("Refusing to render service to dead parents")
-                { nome: "Instalar o CarinaeOS", icone: "carinaeos", cmd: "{ echo \"$(date '+%T') instalar\"; if command -v install-debian; then install-debian; else pkexec calamares; fi; } >>\"$HOME/.cache/carinaeos/atalhos.log\" 2>&1" },
+                { nome: "Instalar o CarinaeOS", icone: "carinaeos", cmd: "{ echo \"$(date '+%T') instalar\"; carinaeos-instalador; } >>\"$HOME/.cache/carinaeos/atalhos.log\" 2>&1" },
                 { nome: "Restaurar uma cópia", icone: "carinaeos-restaurar", cmd: "{ echo \"$(date '+%T') restaurar\"; exec carinaeos-restaurar; } >>\"$HOME/.cache/carinaeos/atalhos.log\" 2>&1" }
             ]
             delegate: Item {
@@ -181,7 +182,9 @@ Window {
             }
         }
     }
-
+    Mesa { id: mesa; anchors.fill: parent; visible: !fundo.aoVivo; fundo: fundo }   // CarinaeOS-mesa
+    Widgets { id: widgets; anchors.fill: parent; z: 1; visible: !fundo.aoVivo; fundo: fundo; papel: imagem }   // CarinaeOS-widgets
+    MenuFundo { id: menuFundo; fundo: fundo; menu: menu }   // CarinaeOS-menufundo
     C.Menu {
         id: menu
         visualParent: fundo.contentItem
@@ -190,6 +193,12 @@ Window {
         C.MenuItem { text: "Zonas para organizar janelas…"; icon: "view-grid"; onClicked: Sistema.executar("carinaeos-zonas") }
         C.MenuItem { text: "Abrir o terminal aqui"; icon: "utilities-terminal"; onClicked: Sistema.executar("cd \"$HOME/Área de trabalho\" 2>/dev/null; x-terminal-emulator") }
         C.MenuItem { text: "Configurações…"; icon: "preferences-system"; onClicked: Sistema.executar("carinaeos-configuracoes") }
+        C.MenuItem { text: "Adicionar widget…"; icon: "list-add"; onClicked: widgets.escolher() }   // CarinaeOS-widgets
+        C.MenuItem { separator: true }   // CarinaeOS-mesa
+        C.MenuItem { text: mesa.mostrar ? "Esconder os ícones da área de trabalho" : "Mostrar os ícones da área de trabalho"; icon: "user-desktop"; onClicked: mesa.alternar() }   // CarinaeOS-mesa
+        C.MenuItem { visible: mesa.mostrar; text: "Nova pasta"; icon: "folder-new"; onClicked: mesa.novaPasta() }   // CarinaeOS-mesa
+        C.MenuItem { visible: mesa.mostrar; text: "Organizar os ícones"; icon: "view-sort-ascending"; onClicked: mesa.organizar() }   // CarinaeOS-mesa
+        C.MenuItem { text: "Abrir a pasta da área de trabalho"; icon: "folder-open"; onClicked: Sistema.executar("carinaeos-arquivos " + Areas.aspas(mesa.pasta)) }   // CarinaeOS-mesa
         C.MenuItem { separator: true }
         // a área de trabalho em que se está (Windows+↑/↓)
         C.MenuItem { section: true; text: { Sistema.shell; return "Área: " + Areas.nome(Sistema, Sistema.area); } }

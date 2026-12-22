@@ -44,6 +44,14 @@ if [ -z "$QT_QPA_PLATFORMTHEME" ] && ls /usr/lib/*/qt6/plugins/platformthemes/li
     export QT_QPA_PLATFORMTHEME=qt6ct
 fi
 export QT_LOGGING_RULES="${QT_LOGGING_RULES:+$QT_LOGGING_RULES;}qt6ct.debug=false"
+# 16/12: vídeo pela placa — nas placas Intel antigas (ex.: HD 4600) o controlador certo é o i965 (o iHD falha);
+# o atualizador escreve o nome em ~/.config/carinaeos/va-driver quando é o caso
+[ -s "$HOME/.config/carinaeos/va-driver" ] && [ -z "${LIBVA_DRIVER_NAME:-}" ] && \
+    export LIBVA_DRIVER_NAME="$(head -c 20 "$HOME/.config/carinaeos/va-driver" | tr -cd 'a-zA-Z0-9_')"
+# o tamanho do texto (Configurações › Acessibilidade): as apps Qt seguem-no pelo DPI das letras (as GTK pelo gsettings)
+_texto=$(sed -n 's/.*"texto": *\([0-9][0-9]*\).*/\1/p' "$HOME/.config/carinaeos/acessibilidade.json" 2>/dev/null)
+if [ -n "$_texto" ] && [ "$_texto" != 100 ] && [ -z "$QT_FONT_DPI" ]; then export QT_FONT_DPI=$((96 * _texto / 100)); fi
+unset _texto
 # o teclado: o das Configurações (teclado.json, a Gravidade-wl lê-o); sem ele, o do sistema
 if [ -f /etc/default/keyboard ] && [ -z "$XKB_DEFAULT_LAYOUT" ]; then
     . /etc/default/keyboard
@@ -113,7 +121,14 @@ if [ "$(cat "$HOME/.config/carinaeos/wayland-placa" 2>/dev/null)" = intel ]; the
     IGP=$(placa_de i915 || placa_de amdgpu || placa_de radeon)
     if [ -n "$IGP" ]; then
         export WLR_DRM_DEVICES="$IGP"
-        unset WLR_NO_HARDWARE_CURSORS
+        # rato (12/12, teste da auditoria): com o rato desenhado pela placa, passar de um monitor para o outro na
+        # Intel pode dar "Atomic commit failed: Device or resource busy". Com este ficheiro o rato é desenhado
+        # pela Gravidade-wl. Voltar ao rato da placa: rm ~/.config/carinaeos/wayland-rato-sessao
+        if [ -e "$HOME/.config/carinaeos/wayland-rato-sessao" ]; then
+            export WLR_NO_HARDWARE_CURSORS=1; echo "== rato desenhado pela sessão (wayland-rato-sessao)"
+        else
+            unset WLR_NO_HARDWARE_CURSORS
+        fi
         [ -f /usr/share/glvnd/egl_vendor.d/50_mesa.json ] && export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
         export __GLX_VENDOR_LIBRARY_NAME=mesa
         MODO=intel
@@ -151,11 +166,17 @@ fi
 
 if command -v dbus-update-activation-environment >/dev/null; then
     dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP DESKTOP_SESSION \
-        XDG_SESSION_TYPE QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME GDK_BACKEND MOZ_ENABLE_WAYLAND QT_LOGGING_RULES 2>/dev/null
+        XDG_SESSION_TYPE QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME GDK_BACKEND MOZ_ENABLE_WAYLAND QT_LOGGING_RULES \
+        ${LIBVA_DRIVER_NAME:+LIBVA_DRIVER_NAME} 2>/dev/null
 fi
 
 # --- o que arranca lá dentro (com o WAYLAND_DISPLAY da Gravidade-wl) ------------------------
 A="$C/aurora-wl.log"; : > "$A"
+# 16/12: os registos de arranque e da senha passam a ser por sessão (antes cresciam sempre: 7 MB em 155 sessões);
+# fica a sessão anterior em .anterior. O qt6ct escreve centenas de linhas "Qt6CTPlatformTheme::…" sem
+# interesse: ficam de fora (FILTRO).
+for _r in autostart-wl.log senha-wl.log; do [ -f "$C/$_r" ] && mv -f "$C/$_r" "$C/$_r.anterior"; done
+FILTRO="grep --line-buffered -av -e 'Qt6CTPlatformTheme::' -e '^virtual const QPalette' -e '^virtual QVariant Qt6CT'"
 ARR="dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY CARINAE_WL_PID 2>/dev/null"
 ARR="$ARR
 command -v carinae-telas-wl >/dev/null && carinae-telas-wl --aplicar"
@@ -168,10 +189,10 @@ ARR="$ARR
 ARR="$ARR
 [ \$r -eq 42 ] && { echo '== aurora-wl a recarregar'; continue; }; kill -0 \$CARINAE_WL_PID 2>/dev/null || break; echo \"!! aurora-wl caiu (\$r)\""
 ARR="$ARR
-[ \$((\$(date +%s) - i)) -lt 15 ] && f=\$((f + 1)) || f=0; sleep 1; done) >>'$A' 2>&1 &"
+[ \$((\$(date +%s) - i)) -lt 15 ] && f=\$((f + 1)) || f=0; sleep 1; done) 2>&1 | $FILTRO >>'$A' &"
 # o agente de autorização (a janela 'Autorizar'), a bandeja e os programas de arranque
 ARR="$ARR
-command -v carinae-senha >/dev/null && { carinae-senha >>'$C/senha-wl.log' 2>&1 & }"
+command -v carinae-senha >/dev/null && { carinae-senha 2>&1 | $FILTRO >>'$C/senha-wl.log' & }"
 ARR="$ARR
 command -v carinae-vigia-bandeja >/dev/null && { carinae-vigia-bandeja >/dev/null 2>&1 & }"
 ARR="$ARR
@@ -179,7 +200,7 @@ command -v carinae-papeis >/dev/null && { carinae-papeis >/dev/null 2>&1 & }"
 ARR="$ARR
 command -v carinae-aparencia-gtk >/dev/null && { carinae-aparencia-gtk >/dev/null 2>&1 & }"
 ARR="$ARR
-(sleep 6; command -v carinae-autostart >/dev/null && carinae-autostart) >>'$C/autostart-wl.log' 2>&1 &"
+(sleep 6; command -v carinae-autostart >/dev/null && carinae-autostart) 2>&1 | $FILTRO >>'$C/autostart-wl.log' &"
 
 # programas antigos (X11): Xwayland preguiçoso, só arranca quando um precisar
 X11ARG=--com-x11; [ -e "$HOME/.config/carinaeos/wayland-sem-x11" ] && X11ARG=--sem-x11
@@ -206,5 +227,6 @@ if [ "$r" -eq 3 ] && [ "$MODO" = misto ]; then
 fi
 echo "== CarinaeOS Wayland: sessão a acabar ($r) $(date)"
 # o que ficou da sessão (sem tocar na sessão X11, se houver outra aberta)
-for p in aurora-wl carinae-energia-wl; do pkill -TERM -u "$(id -u)" -x "$p" 2>/dev/null; done
+# (16/12: também o wayvnc — sem a Gravidade-wl ficava a repetir "Compositor has gone away" milhares de vezes)
+for p in aurora-wl carinae-energia-wl wayvnc; do pkill -TERM -u "$(id -u)" -x "$p" 2>/dev/null; done
 exit 0

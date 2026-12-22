@@ -1,0 +1,380 @@
+#!/bin/bash
+# CarinaeOS — o instalador (a parte que mexe nos discos, como root, pelo pkexec). A janela é a
+# /usr/local/share/carinaeos/instalador; só existe na sessão ao vivo (ISO) e sai do sistema instalado.
+#
+#   instalador discos              os discos e as partições (uma linha "@json {...}" por disco)
+#   instalador minimo PARTICAO     quanto pode encolher um Windows (NTFS): "@json {minimo, atual}"
+#   instalador instalar < JSON     instala; o JSON (uma linha):
+#       {"modo": "disco"|"lado"|"particao", "disco": "sda", "particao": "sda3", "linux_bytes": 64000000000,
+#        "nome": "Ana Silva", "utilizador": "ana", "senha": "...", "computador": "ana-carinaeos",
+#        "entrar_sem_senha": true, "idioma": "pt_PT.UTF-8", "teclado": "pt", "variante": "", "fuso": "Europe/Lisbon"}
+#       disco: apaga o disco todo · lado: encolhe o Windows (partição "particao") e põe o CarinaeOS no espaço
+#       que fica (linux_bytes) · particao: formata só a partição "particao"
+#
+# Linhas para a janela: "@passo texto", "@progresso N" (0 a 100), "@erro texto", "@json {...}", "@feito".
+# Ensaio (só para testes): CARINAEOS_INSTALADOR_IMAGEM=squashfs, CARINAEOS_INSTALADOR_MEIO=pasta com dists/ e
+# pool/ (os pacotes do arranque), CARINAEOS_INSTALADOR_TESTE=1 (aceita discos "loop" e não mexe na NVRAM;
+# com CARINAEOS_INSTALADOR_UEFI=0|1 faz de conta que o computador arranca em BIOS ou UEFI).
+set -u
+export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+T=/mnt/carinaeos-instalar
+MEIO=${CARINAEOS_INSTALADOR_MEIO:-/run/live/medium}
+IMAGEM=${CARINAEOS_INSTALADOR_IMAGEM:-$MEIO/live/filesystem.squashfs}
+TESTE=${CARINAEOS_INSTALADOR_TESTE:-}
+REG=/var/log/carinaeos-instalador.log
+
+passo() { echo "@passo $*"; echo "$(date '+%T') $*" >> "$REG"; }
+prog() { echo "@progresso $1"; }
+erro() { echo "@erro $*"; echo "$(date '+%T') ERRO: $*" >> "$REG"; desmontar; exit 1; }
+corre() { "$@" >>"$REG" 2>&1; }                  # comando com o registo no ficheiro
+emchroot() { chroot "$T" "$@" >>"$REG" 2>&1; }
+
+disco_da_iso() {   # o disco de onde a ISO arrancou: nunca aparece nem se mexe nele
+    local s
+    s=$(findmnt -no SOURCE "$MEIO" 2>/dev/null | head -1)
+    [ -n "$s" ] && lsblk -no PKNAME "$s" 2>/dev/null | head -1
+}
+
+desmontar() {
+    [ -d "$T" ] || return 0
+    for m in $(findmnt -rno TARGET | grep "^$T" | sort -r); do umount -l "$m" 2>/dev/null; done
+}
+
+# o que o lsblk sabe vem do udev; se não souber, pergunta-se ao próprio disco (blkid -p)
+tipo_part() { { lsblk -dno PARTTYPE "/dev/$1" 2>/dev/null | grep . || blkid -p -s PART_ENTRY_TYPE -o value "/dev/$1" 2>/dev/null; } | tr 'A-Z' 'a-z'; }
+tabela_de() { lsblk -dno PTTYPE "$1" 2>/dev/null | grep . || blkid -p -s PTTYPE -o value "$1" 2>/dev/null; }
+fs_de() { blkid -p -s TYPE -o value "$1" 2>/dev/null; }
+eh_esp() { case "$(tipo_part "$1")" in c12a7328-f81f-11d2-ba4b-00a0c93ec93b|0xef) return 0 ;; esac; return 1; }
+
+case "${1:-}" in
+
+discos)
+    ISO=$(disco_da_iso) TESTE=$TESTE python3 - <<'PY'
+import json, os, subprocess, tempfile
+iso, teste = os.environ.get('ISO', ''), os.environ.get('TESTE') == '1'
+ESP = ('c12a7328-f81f-11d2-ba4b-00a0c93ec93b', '0xef')
+
+def windows_em(dev):
+    m = tempfile.mkdtemp()
+    try:
+        for tipo in ([], ['-t', 'ntfs-3g']):
+            if subprocess.run(['mount', '-o', 'ro'] + tipo + [dev, m], capture_output=True).returncode == 0:
+                try:
+                    return os.path.isdir(os.path.join(m, 'Windows', 'System32'))
+                finally:
+                    subprocess.run(['umount', m], capture_output=True)
+        return False
+    finally:
+        os.rmdir(m)
+
+def blkid(dev):
+    r = subprocess.run(['blkid', '-p', '-o', 'export', dev], capture_output=True, text=True).stdout
+    return dict(l.split('=', 1) for l in r.splitlines() if '=' in l)
+
+j = json.loads(subprocess.run(['lsblk', '-J', '-b', '-o', 'NAME,SIZE,TYPE,RM,TRAN,MODEL,FSTYPE,LABEL,PARTTYPE,PTTYPE'],
+                              capture_output=True, text=True).stdout or '{}')
+for d in j.get('blockdevices', []):
+    nome = d['name']
+    if not (d['type'] == 'disk' or (d['type'] == 'loop' and teste)) or nome == iso:
+        continue
+    if nome.startswith(('zram', 'sr', 'fd')) or int(d.get('size') or 0) < 8 * 1024 ** 3:
+        continue
+    partes, win = [], False
+    for p in d.get('children') or []:
+        if p.get('type') != 'part':
+            continue
+        b = {} if (p.get('fstype') and p.get('parttype')) else blkid('/dev/' + p['name'])
+        fs = p.get('fstype') or b.get('TYPE', '')
+        p['label'] = p.get('label') or b.get('LABEL', '')
+        p['parttype'] = p.get('parttype') or b.get('PART_ENTRY_TYPE', '')
+        w = 'cifrado' if fs == 'BitLocker' else (fs == 'ntfs' and windows_em('/dev/' + p['name']))
+        win = win or w is True
+        partes.append(dict(nome=p['name'], bytes=int(p.get('size') or 0), fs=fs, rotulo=p.get('label') or '',
+                           windows=w, esp=(p.get('parttype') or '').lower() in ESP))
+    print('@json ' + json.dumps(dict(nome=nome, bytes=int(d['size']), removivel=bool(d.get('rm')),
+                                     ligacao=d.get('tran') or '', modelo=(d.get('model') or '').strip(),
+                                     tabela=d.get('pttype') or blkid('/dev/' + nome).get('PTTYPE', ''), windows=win, particoes=partes), ensure_ascii=False))
+PY
+    echo "@feito" ;;
+
+minimo)
+    p=/dev/${2#/dev/}
+    [ -b "$p" ] || erro "A partição $p não existe."
+    [ "$(fs_de "$p")" = BitLocker ] && erro "O Windows deste disco está cifrado (BitLocker): não se pode encolher. Desligue o BitLocker no Windows primeiro."
+    info=$(ntfsresize --info --force --no-progress-bar "$p" 2>&1)
+    min=$(sed -n 's/.*might resize at \([0-9]*\) bytes.*/\1/p' <<<"$info")
+    [ -n "$min" ] || erro "Não consegui medir o Windows: $(tail -1 <<<"$info")"
+    echo "@json {\"minimo\": $min, \"atual\": $(blockdev --getsize64 "$p")}"
+    echo "@feito" ;;
+
+instalar)
+    IFS= read -r pedido || pedido=""
+    eval "$(python3 - "$pedido" <<'PY'
+import json, re, shlex, sys
+d = json.loads(sys.argv[1] or '{}')
+def v(k, padrao=''):
+    return str(d.get(k, padrao) if d.get(k) is not None else padrao)
+c = dict(MODO=v('modo'), DISCO=v('disco'), PART=v('particao'), LINUX_BYTES=v('linux_bytes', '0'),
+         NOME=v('nome'), UTIL=v('utilizador'), SENHA=v('senha'), COMP=v('computador'),
+         AUTO='1' if d.get('entrar_sem_senha') else '0', IDIOMA=v('idioma', 'pt_PT.UTF-8'),
+         TECLADO=v('teclado', 'pt'), VARIANTE=v('variante'), FUSO=v('fuso', 'Europe/Lisbon'))
+for k, x in c.items():
+    print('%s=%s' % (k, shlex.quote(x)))
+PY
+)" || erro "O pedido de instalação veio estragado."
+    : > "$REG"
+    # ---- conferir o pedido (nunca se apaga nada antes disto estar certo) ---------------------------------
+    case "$MODO" in disco|lado|particao) ;; *) erro "Modo de instalação desconhecido: $MODO" ;; esac
+    [[ $UTIL =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || erro "O nome de utilizador só pode ter letras minúsculas, algarismos, - e _ (e começar por uma letra)."
+    case "$UTIL" in root|daemon|bin|sys|sync|games|man|lp|mail|news|uucp|proxy|www-data|backup|list|irc|nobody|sddm|messagebus|carinae)
+        erro "O nome de utilizador «$UTIL» é do sistema. Escolha outro." ;; esac
+    [ ${#SENHA} -ge 4 ] || erro "A senha tem de ter pelo menos 4 caracteres."
+    [[ $COMP =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] || erro "O nome do computador só pode ter letras, algarismos e - (sem espaços)."
+    [ -f "/usr/share/zoneinfo/$FUSO" ] || erro "O fuso horário $FUSO não existe."
+    [ -f "$IMAGEM" ] || erro "Não encontrei a imagem do sistema ($IMAGEM). O instalador corre a partir da pen ou da ISO."
+    UEFI=0; [ -d /sys/firmware/efi ] && UEFI=1
+    [ "$TESTE" = 1 ] && [ -n "${CARINAEOS_INSTALADOR_UEFI:-}" ] && UEFI=$CARINAEOS_INSTALADOR_UEFI
+    D=/dev/${DISCO#/dev/}
+    if [ "$MODO" != disco ]; then
+        P=/dev/${PART#/dev/}
+        [ -b "$P" ] || erro "A partição $P não existe."
+        D=/dev/$(lsblk -no PKNAME "$P" | head -1)
+    fi
+    [ -b "$D" ] || erro "O disco $D não existe."
+    tipo=$(lsblk -dno TYPE "$D")
+    [ "$tipo" = disk ] || { [ "$tipo" = loop ] && [ "$TESTE" = 1 ]; } || erro "$D não é um disco."
+    [ "${D#/dev/}" = "$(disco_da_iso)" ] && erro "Esse é o disco de onde a ISO arrancou."
+    precisa=$(( $(stat -c %s "$IMAGEM") * 3 + 4 * 1024 ** 3 ))     # a imagem descomprimida ~2,5x, mais folga
+    sep=""; [[ ${D#/dev/} =~ [0-9]$ ]] && sep=p                        # nvme0n1p1, loop0p1, mas sda1
+    tabela=$(tabela_de "$D")
+
+    # ---- 1) o sítio do sistema -------------------------------------------------------------------------
+    passo "A preparar o disco ${D#/dev/}…"; prog 1
+    desmontar
+    for m in $(lsblk -lnpo NAME "$D" | tail -n +2); do
+        [ "$MODO" = disco ] || [ "$m" = "${P:-}" ] || continue
+        umount "$m" 2>/dev/null; swapoff "$m" 2>/dev/null
+    done
+    ESP=""
+    case "$MODO" in
+    disco)
+        [ "$(blockdev --getsize64 "$D")" -ge "$precisa" ] || erro "O disco é pequeno demais (precisa de pelo menos $(numfmt --to=iec $precisa))."
+        wipefs -a -q "$D" || erro "Não consegui limpar o disco (está em uso?)."
+        if [ $UEFI = 1 ]; then
+            printf 'label: gpt\nsize=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI"\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="CarinaeOS"\n' \
+                | sfdisk -q "$D" >>"$REG" 2>&1 || erro "Não consegui criar as partições."
+        else
+            printf 'label: gpt\nsize=1MiB, type=21686148-6449-6E6F-744E-656564454649, name="BIOS"\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="CarinaeOS"\n' \
+                | sfdisk -q "$D" >>"$REG" 2>&1 || erro "Não consegui criar as partições."
+        fi
+        partx -u "$D" 2>/dev/null; udevadm settle 2>/dev/null; sleep 1
+        P=$D${sep}2
+        [ -b "$P" ] || erro "As partições novas não apareceram."
+        if [ $UEFI = 1 ]; then
+            ESP=$D${sep}1
+            mkfs.vfat -F 32 -n EFI "$ESP" >>"$REG" 2>&1 || erro "Não consegui formatar a partição EFI."
+        fi ;;
+    lado)
+        W=$P
+        [ "$(fs_de "$W")" = ntfs ] || erro "A partição ${W#/dev/} não é um Windows (NTFS)."
+        [ "$LINUX_BYTES" -ge "$precisa" ] || erro "O espaço para o CarinaeOS é pequeno demais (pelo menos $(numfmt --to=iec $precisa))."
+        n=$(cat "/sys/class/block/${W#/dev/}/partition")
+        inicio=$(cat "/sys/class/block/${W#/dev/}/start")            # em setores de 512
+        atual=$(blockdev --getsize64 "$W")
+        if ! ntfs-3g.probe --readwrite "$W" >>"$REG" 2>&1; then
+            erro "O Windows não foi desligado por completo (arranque rápido ou hibernação). No Windows: desligue o «Arranque rápido» e use Iniciar › Encerrar com a tecla Shift carregada. Depois tente outra vez."
+        fi
+        novo=$(( (atual - LINUX_BYTES) / 1048576 * 1048576 ))         # o Windows fica com isto (múltiplo de 1 MiB)
+        info=$(ntfsresize --info --force --no-progress-bar "$W" 2>&1)
+        min=$(sed -n 's/.*might resize at \([0-9]*\) bytes.*/\1/p' <<<"$info")
+        [ -n "$min" ] || erro "Não consegui medir o Windows: $(tail -1 <<<"$info")"
+        [ "$novo" -ge $(( min + 2 * 1024 ** 3 )) ] || erro "O Windows não pode ficar tão pequeno: precisa de pelo menos $(numfmt --to=iec $(( min + 2 * 1024 ** 3 )))."
+        # a seguir ao Windows tem de caber o CarinaeOS (o espaço que o Windows liberta, mais algum livre que já lá esteja)
+        fim_w=$(( inicio + novo / 512 ))
+        prox=$(lsblk -lnbo NAME "$D" | tail -n +2 | while read -r q; do s=$(cat "/sys/class/block/$q/start"); [ "$s" -gt "$inicio" ] && echo "$s"; done | sort -n | head -1)
+        [ -n "$prox" ] || prox=$(( $(blockdev --getsize64 "$D") / 512 - 2048 ))
+        ini_l=$(( (fim_w + 2047) / 2048 * 2048 ))
+        tam_l=$(( (prox - ini_l) / 2048 * 2048 ))
+        [ $(( tam_l * 512 )) -ge "$precisa" ] || erro "Não há espaço contínuo a seguir ao Windows para o CarinaeOS."
+        if [ $UEFI = 1 ]; then
+            ESP=$(lsblk -lnpo NAME "$D" | tail -n +2 | while read -r q; do eh_esp "${q#/dev/}" && echo "$q"; done | head -1)
+            [ -n "$ESP" ] || erro "Não encontrei a partição EFI do Windows neste disco."
+        fi
+        [ $UEFI = 0 ] && [ "$tabela" = gpt ] && erro "Este Windows arranca em modo UEFI, mas a pen do CarinaeOS arrancou em modo BIOS. Reinicie e escolha a pen «UEFI» no menu de arranque do computador."
+        [ "$tabela" = dos ] && [ "$(lsblk -lno NAME "$D" | tail -n +2 | wc -l)" -ge 4 ] && erro "Este disco já tem 4 partições (o máximo numa tabela MBR)."
+        passo "A encolher o Windows…"; prog 2
+        ntfsresize --no-action --force --no-progress-bar -s "$novo" "$W" >>"$REG" 2>&1 || erro "O ensaio para encolher o Windows falhou (veja $REG). Não mudei nada."
+        ntfsresize --force --no-progress-bar -s "$novo" "$W" >>"$REG" 2>&1 || erro "Não consegui encolher o Windows (veja $REG)."
+        echo "$inicio,$(( novo / 512 ))" | sfdisk -q --no-reread -N "$n" "$D" >>"$REG" 2>&1 || erro "Encolhi o Windows mas não a partição dele (veja $REG)."
+        if [ "$tabela" = gpt ]; then lt=0FC63DAF-8483-4772-8E79-3D69D8477DE4; else lt=83; fi
+        echo "start=$ini_l, size=$tam_l, type=$lt" | sfdisk -q --no-reread --append "$D" >>"$REG" 2>&1 || erro "Não consegui criar a partição do CarinaeOS."
+        partx -u "$D" 2>/dev/null; udevadm settle 2>/dev/null; sleep 1
+        P=$(lsblk -lnpo NAME "$D" | tail -n +2 | while read -r q; do [ "$(cat /sys/class/block/${q#/dev/}/start)" = "$ini_l" ] && echo "$q"; done | head -1)
+        [ -b "${P:-}" ] || erro "A partição nova do CarinaeOS não apareceu." ;;
+    particao)
+        [ "$(blockdev --getsize64 "$P")" -ge "$precisa" ] || erro "A partição é pequena demais (precisa de pelo menos $(numfmt --to=iec $precisa))."
+        eh_esp "${P#/dev/}" && erro "Essa é a partição EFI: escolha outra."
+        if [ $UEFI = 1 ]; then
+            ESP=$(lsblk -lnpo NAME "$D" | tail -n +2 | while read -r q; do eh_esp "${q#/dev/}" && echo "$q"; done | head -1)
+            [ -n "$ESP" ] || erro "Este disco não tem partição EFI (o computador arranca em UEFI). Use «Apagar o disco» ou crie uma partição EFI de 512 MB."
+        elif [ "$tabela" = gpt ]; then
+            bios=$(lsblk -lno NAME "$D" | tail -n +2 | while read -r q; do [ "$(tipo_part "$q")" = 21686148-6449-6e6f-744e-656564454649 ] && echo "$q"; done | head -1)
+            [ -n "$bios" ] || erro "O disco é GPT e o computador arranca em modo BIOS: falta uma partição «BIOS boot» de 1 MB."
+        fi
+        wipefs -a -q "$P" || erro "Não consegui limpar a partição (está em uso?)." ;;
+    esac
+    mkfs.ext4 -q -F -L CarinaeOS "$P" >>"$REG" 2>&1 || erro "Não consegui formatar a partição do sistema."
+    mkdir -p "$T"
+    mount "$P" "$T" || erro "Não consegui montar a partição nova."
+
+    # ---- 2) o sistema --------------------------------------------------------------------------------------
+    passo "A copiar o CarinaeOS…"; prog 3
+    ultimo=3
+    unsquashfs -f -d "$T" -percentage "$IMAGEM" 2>>"$REG" | while read -r pc; do
+        [[ $pc =~ ^[0-9]+$ ]] || continue
+        n=$(( 3 + pc * 77 / 100 ))
+        [ "$n" -gt "$ultimo" ] && { ultimo=$n; prog "$n"; }
+    done
+    [ "${PIPESTATUS[0]}" = 0 ] || erro "A cópia do sistema falhou (sem espaço ou a pen com erros? veja $REG)."
+    [ -x "$T/bin/sh" ] && [ -d "$T/etc" ] || erro "A cópia do sistema ficou incompleta."
+    prog 80
+    if [ -n "$ESP" ]; then
+        mkdir -p "$T/boot/efi"
+        mount "$ESP" "$T/boot/efi" || erro "Não consegui montar a partição EFI."
+    fi
+    for m in dev dev/pts proc sys run; do mkdir -p "$T/$m"; mount --bind "/$m" "$T/$m" || erro "Não consegui preparar o sistema novo ($m)."; done
+    [ $UEFI = 1 ] && [ -d /sys/firmware/efi/efivars ] && mount --bind /sys/firmware/efi/efivars "$T/sys/firmware/efi/efivars" 2>/dev/null
+
+    # ---- 3) as definições -----------------------------------------------------------------------------------
+    passo "A configurar o sistema…"; prog 81
+    uid() { blkid -s UUID -o value "$1"; }
+    {
+        echo "# CarinaeOS — os discos (feito pelo instalador)"
+        echo "UUID=$(uid "$P")  /  ext4  defaults,noatime  0  1"
+        [ -n "$ESP" ] && echo "UUID=$(uid "$ESP")  /boot/efi  vfat  umask=0077  0  2"
+    } > "$T/etc/fstab"
+    echo "$COMP" > "$T/etc/hostname"
+    printf '127.0.0.1\tlocalhost\n127.0.1.1\t%s\n::1\t\tlocalhost ip6-localhost ip6-loopback\nff02::1\t\tip6-allnodes\nff02::2\t\tip6-allrouters\n' "$COMP" > "$T/etc/hosts"
+    # idioma (e sempre o inglês e o português, para os programas que os procuram)
+    [ -f "$T/etc/locale.gen" ] || : > "$T/etc/locale.gen"
+    for l in "$IDIOMA" pt_PT.UTF-8 en_US.UTF-8; do
+        if grep -q "^# *$l UTF-8" "$T/etc/locale.gen"; then sed -i "s/^# *\($l UTF-8\)/\1/" "$T/etc/locale.gen"
+        elif ! grep -q "^$l UTF-8" "$T/etc/locale.gen"; then echo "$l UTF-8" >> "$T/etc/locale.gen"; fi
+    done
+    emchroot locale-gen || erro "Não consegui preparar o idioma $IDIOMA."
+    printf 'LANG=%s\n' "$IDIOMA" > "$T/etc/default/locale"
+    # teclado (X11, Wayland e consola leem daqui)
+    cat > "$T/etc/default/keyboard" <<EOF
+XKBMODEL="pc105"
+XKBLAYOUT="$TECLADO"
+XKBVARIANT="$VARIANTE"
+XKBOPTIONS=""
+BACKSPACE="guess"
+EOF
+    # fuso horário
+    ln -sf "/usr/share/zoneinfo/$FUSO" "$T/etc/localtime"
+    echo "$FUSO" > "$T/etc/timezone"
+    prog 83
+
+    # a conta (com os grupos de quem administra o computador, os que existirem)
+    passo "A criar a conta $UTIL…"
+    grupos=""
+    for g in sudo adm cdrom dip plugdev audio video netdev bluetooth lpadmin scanner sambashare users render input; do
+        grep -q "^$g:" "$T/etc/group" && grupos="$grupos${grupos:+,}$g"
+    done
+    emchroot userdel -r carinae 2>/dev/null
+    emchroot useradd -m -s /bin/bash -c "$NOME" ${grupos:+-G "$grupos"} "$UTIL" || erro "Não consegui criar a conta $UTIL."
+    printf '%s:%s\n' "$UTIL" "$SENHA" | chroot "$T" chpasswd || erro "Não consegui pôr a senha."
+    emchroot passwd -l root
+    # entrar sem senha (no ecrã de entrada do CarinaeOS)
+    mkdir -p "$T/etc/sddm.conf.d"
+    rm -f "$T/etc/sddm.conf.d/zz-carinaeos-ao-vivo.conf"
+    if [ "$AUTO" = 1 ]; then
+        printf '# CarinaeOS: entrar sem senha (escolhido no instalador)\n[Autologin]\nUser=%s\nSession=carinae.desktop\nRelogin=false\n' "$UTIL" \
+            > "$T/etc/sddm.conf.d/10-carinaeos-entrar-sem-senha.conf"
+    fi
+    prog 85
+
+    # ---- 4) sem as peças da sessão ao vivo e do instalador ----------------------------------------------------
+    passo "A tirar o que só servia para a sessão ao vivo…"
+    vivos=""
+    for p in live-boot live-boot-initramfs-tools live-config live-config-systemd live-tools user-setup calamares calamares-settings-debian; do
+        chroot "$T" dpkg-query -W -f '${Status}' "$p" 2>/dev/null | grep -q 'ok installed' && vivos="$vivos $p"
+    done
+    [ -n "$vivos" ] && { emchroot apt-get purge -y -q $vivos || erro "Não consegui tirar os pacotes da sessão ao vivo:$vivos"; }
+    rm -f "$T/usr/lib/carinaeos/ao-vivo" "$T/etc/systemd/system/carinaeos-ao-vivo.service" \
+          "$T/etc/systemd/system/multi-user.target.wants/carinaeos-ao-vivo.service" \
+          "$T/usr/lib/carinaeos/instalador" "$T/usr/local/bin/carinaeos-instalador" \
+          "$T/usr/share/applications/carinaeos-instalador.desktop" "$T/etc/sudoers.d/zz-carinaeos-ao-vivo" \
+          "$T/etc/polkit-1/rules.d/49-carinaeos-ao-vivo.rules"
+    rm -rf "$T/usr/local/share/carinaeos/instalador"
+    : > "$T/etc/machine-id"; rm -f "$T/var/lib/dbus/machine-id"; ln -sf /etc/machine-id "$T/var/lib/dbus/machine-id"
+    prog 88
+
+    # ---- 5) o arranque ---------------------------------------------------------------------------------------
+    passo "A instalar o arranque (GRUB)…"
+    # os pacotes do GRUB vêm da própria ISO (sem internet)
+    mkdir -p "$T/media/carinaeos-iso"
+    mount --bind "$MEIO" "$T/media/carinaeos-iso" || erro "Não consegui ler os pacotes da ISO."
+    dist=$(ls "$MEIO/dists" 2>/dev/null | head -1)
+    [ -n "$dist" ] || erro "A ISO não tem os pacotes do arranque (pasta dists)."
+    comps=$(sed -n 's/^Components: //p' "$MEIO/dists/$dist/Release" 2>/dev/null); comps=${comps:-main}
+    echo "deb [trusted=yes] file:/media/carinaeos-iso $dist $comps" > "$T/etc/apt/sources.list.d/zz-carinaeos-iso.list"
+    emchroot apt-get update -q -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/zz-carinaeos-iso.list \
+        -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 || erro "Não consegui ler os pacotes da ISO."
+    if [ $UEFI = 1 ]; then
+        emchroot apt-get install -y -q --no-install-recommends grub-efi-amd64 grub-efi-amd64-signed shim-signed efibootmgr os-prober \
+            || emchroot apt-get install -y -q --no-install-recommends grub-efi-amd64 efibootmgr os-prober \
+            || erro "Não consegui instalar o GRUB (UEFI)."
+    else
+        echo "grub-pc grub-pc/install_devices multiselect $D" | chroot "$T" debconf-set-selections
+        emchroot apt-get install -y -q --no-install-recommends grub-pc os-prober || erro "Não consegui instalar o GRUB (BIOS)."
+    fi
+    prog 92
+    # o Windows (e outros sistemas) no menu do arranque
+    mkdir -p "$T/etc/default/grub.d"
+    printf '# CarinaeOS: os outros sistemas (Windows…) no menu do arranque\nGRUB_DISABLE_OS_PROBER=false\n' > "$T/etc/default/grub.d/90-carinaeos-outros-sistemas.cfg"
+    if [ $UEFI = 1 ]; then
+        extra=""; [ "$MODO" = disco ] && extra="--force-extra-removable"   # o arranque de reserva só num disco só nosso
+        nvram=""; [ "$TESTE" = 1 ] && nvram="--no-nvram"
+        # o nome da pasta na partição EFI é o mesmo que o grub-install do Debian usa nas atualizações (a 1.ª palavra do
+        # GRUB_DISTRIBUTOR, em minúsculas): assim uma atualização do GRUB não cria uma 2.ª entrada no arranque
+        bid=$(chroot "$T" sh -c '. /etc/default/grub 2>/dev/null; for f in /etc/default/grub.d/*.cfg; do [ -f "$f" ] && . "$f"; done; echo "${GRUB_DISTRIBUTOR:-carinaeos}"' \
+              | awk '{print tolower($1)}' | tr -cd 'a-z0-9_-')
+        bid=${bid:-carinaeos}
+        emchroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id="$bid" --recheck $extra $nvram \
+            || erro "Não consegui instalar o GRUB na partição EFI."
+        # o GRUB assinado do Debian (o do shim) procura sempre EFI/debian/grub.cfg: sem ele ficava na linha de comandos
+        # do GRUB. Escreve-o se não existir, ou se o que lá está aponta para um disco que já não existe.
+        ng="$T/boot/efi/EFI/$bid/grub.cfg"; dg="$T/boot/efi/EFI/debian/grub.cfg"
+        if [ -f "$ng" ]; then
+            u=$(sed -n 's/.*search\.fs_uuid \([^ ]*\).*/\1/p' "$dg" 2>/dev/null | head -1)
+            if [ ! -f "$dg" ] || [ -z "$u" ] || ! blkid -U "$u" >/dev/null 2>&1; then
+                mkdir -p "$(dirname "$dg")" && cp "$ng" "$dg" || erro "Não consegui escrever o arranque (EFI/debian)."
+            else
+                echo "AVISO: EFI/debian/grub.cfg já é de outro sistema ($u); fica como está" >>"$REG"
+            fi
+        else
+            erro "O GRUB não escreveu $ng."
+        fi
+    else
+        emchroot grub-install --target=i386-pc --recheck "$D" || erro "Não consegui instalar o GRUB no disco $D."
+    fi
+    prog 95
+    passo "A preparar o arranque…"
+    emchroot update-initramfs -u -k all || erro "Não consegui preparar o arranque (initramfs)."
+    emchroot update-grub || erro "Não consegui escrever o menu do arranque."
+    rm -f "$T/etc/apt/sources.list.d/zz-carinaeos-iso.list"
+    rm -f "$T/var/lib/apt/lists/_media_carinaeos-iso_"* 2>/dev/null
+    outros=$(grep -oE "^menuentry '[^']*'" "$T/boot/grub/grub.cfg" 2>/dev/null | sed "s/menuentry '//; s/'$//" | grep -v -i carinae | grep -v -i debian | head -5 | paste -sd'|')
+    prog 99
+    sync
+    desmontar
+    python3 -c 'import json,sys; print("@json " + json.dumps(dict(particao=sys.argv[1], efi=sys.argv[2], outros=[x for x in sys.argv[3].split("|") if x]), ensure_ascii=False))' "${P#/dev/}" "${ESP#/dev/}" "$outros"
+    prog 100
+    passo "O CarinaeOS está instalado."
+    echo "@feito" ;;
+
+*)
+    echo "uso: instalador discos | minimo PARTICAO | instalar < pedido.json" >&2; exit 2 ;;
+esac

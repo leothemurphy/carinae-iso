@@ -2,7 +2,7 @@
 # ferramentas/pacotes.sh a partir da varredura), mais o que só a ISO precisa (sessão ao vivo e instalador).
 
 # ---- só a ISO ----
-live-boot live-config live-config-systemd user-setup sudo live-tools calamares calamares-settings-debian
+live-boot live-config live-config-systemd user-setup sudo live-tools squashfs-tools ntfs-3g dosfstools
 breeze-cursor-theme
 
 # ---- a base gráfica (no PC vieram como dependências; aqui ficam explícitas) ----
@@ -14,9 +14,9 @@ bind9-dnsutils inxi tree zip
 
 # ---- como no PC ----
 7zip adduser akonadi-server apt apt-transport-https apt-utils avahi-daemon avahi-utils base-files
-base-passwd bash bluez bluez-firmware bolt breeze-gtk-theme brightnessctl bsdutils calamares cifs-utils
-console-setup coreutils cpio cron cron-daemon-common cryfs cryptsetup cups cups-client cups-pk-helper curl
-dash dconf-cli debconf debconf-i18n debian-archive-keyring debianutils dhcpcd-base diffutils dmidecode
+base-passwd bash bluez bluez-firmware bolt breeze-gtk-theme brightnessctl bsdutils cifs-utils console-setup
+coreutils cpio cron cron-daemon-common cryfs cryptsetup cups cups-client cups-pk-helper curl dash
+dconf-cli debconf debconf-i18n debian-archive-keyring debianutils dhcpcd-base diffutils dmidecode
 dosfstools dpkg e2fsprogs exfatprogs fail2ban fastfetch fdisk ffmpeg ffmpegthumbnailer file findutils
 firmware-amd-graphics firmware-atheros firmware-brcm80211 firmware-intel-sound firmware-iwlwifi
 firmware-linux-free firmware-mediatek firmware-misc-nonfree firmware-realtek firmware-sof-signed

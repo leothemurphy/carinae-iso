@@ -75,7 +75,7 @@ else echo "  todos os $(wc -l < "$A/config/pc/pacotes-pc.txt") pacotes do PC: in
 # a mais: só o que a sessão ao vivo e o instalador precisam. Um pacote a mais que traga um programa
 # (usr/share/applications) ou um arranque automático (etc/xdg/autostart) é erro, tal como qualquer KDE/GNOME.
 comm -13 "$A/config/pc/instalados-no-pc.txt" "$T/instalados" > "$T/a-mais"
-PERMITIDOS='^(live-|calamares|user-setup|sudo$|grub|shim|efibootmgr|os-prober|mokutil|linux-image|firmware-|avanti$|carinae-planilha$|carinae-dossie$)'
+PERMITIDOS='^(live-|user-setup|squashfs-tools$|sudo$|grub|shim|efibootmgr|os-prober|mokutil|linux-image|firmware-|avanti$|carinae-planilha$|carinae-dossie$)'
 DESKTOPS='^(plasma|kde-|kwin|kwallet|kinfocenter|kmenuedit|systemsettings|discover|spectacle|kde-spectacle|gnome-shell|gnome-session|gnome-control|nautilus|evolution$|xterm$|konsole|dolphin)'
 mais_apps=""
 while read -r p; do

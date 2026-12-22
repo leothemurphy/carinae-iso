@@ -4,6 +4,7 @@
 O trabalho é do /usr/lib/carinaeos/restaurar (como root, pelo pkexec)."""
 import json
 import os
+import re
 import shlex
 import sys
 import tempfile
@@ -15,6 +16,17 @@ from PySide6.QtQml import QQmlApplicationEngine
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 FERRAMENTA = os.environ.get('CARINAEOS_RESTAURAR') or '/usr/lib/carinaeos/restaurar'
+
+
+def progresso_de(passo):
+    """A barra (0 a 1) a partir do passo do /usr/lib/carinaeos/restaurar; -1 = a trabalhar, sem saber quanto falta."""
+    m = re.search(r'(\d+)%', passo)
+    if 'restaurar o sistema' in passo:
+        return 0.03 + 0.87 * (int(m.group(1)) / 100.0) if m else 0.03
+    for chave, v in (('preparar o disco', 0.01), ('ajustar o arranque', 0.92), ('initramfs', 0.95), ('GRUB', 0.98)):
+        if chave in passo:
+            return v
+    return -1.0
 
 
 def legivel(n):
@@ -34,11 +46,14 @@ class Restaurar(QObject):
         self._passo, self._erro, self._estado = '', '', 'procurar'   # procurar|escolher|senha|disco|aplicar|feito
         self._proc = None
         self._copia = None
+        self._progresso, self._ocupado = -1.0, False
 
     def _correr(self, args, entrada, fim, fluxo=None):
         """fluxo: as partes de uma cópia escolhida à mão; são lidas por este utilizador (que chega aos
         discos na rede) e passadas ao restaurar pela entrada, a seguir às linhas da senha."""
         self._erro = ''
+        self._ocupado, self._progresso = True, -1.0
+        self.mudou.emit()
         p = QProcess(self)
         cmd = [FERRAMENTA] + args
         if os.geteuid() != 0:
@@ -57,6 +72,7 @@ class Restaurar(QObject):
             for ln in bytes(p.readAllStandardOutput()).decode('utf-8', 'replace').splitlines():
                 if ln.startswith('@passo '):
                     self._passo = ln[7:]
+                    self._progresso = progresso_de(self._passo)
                     self.mudou.emit()
                 elif ln.startswith('@erro '):
                     self._erro = ln[6:]
@@ -69,7 +85,14 @@ class Restaurar(QObject):
                     pass
 
         p.readyReadStandardOutput.connect(ler)
-        p.finished.connect(lambda codigo, _e: (ler(), fim(codigo == 0 and not self._erro, linhas), self.mudou.emit()))
+        def acabou(codigo, _e):
+            ler()
+            self._ocupado = False
+            if codigo == 0 and not self._erro and self._estado == 'aplicar':
+                self._progresso = 1.0
+            fim(codigo == 0 and not self._erro, linhas)
+            self.mudou.emit()
+        p.finished.connect(acabou)
         p.start(cmd[0], cmd[1:])
         if entrada is not None:
             p.write(entrada.encode('utf-8'))
@@ -80,6 +103,14 @@ class Restaurar(QObject):
     @Property(str, notify=mudou)
     def estado(self):
         return self._estado
+
+    @Property(float, notify=mudou)
+    def progresso(self):
+        return self._progresso
+
+    @Property(bool, notify=mudou)
+    def ocupado(self):
+        return self._ocupado
 
     @Property(str, notify=mudou)
     def passo(self):

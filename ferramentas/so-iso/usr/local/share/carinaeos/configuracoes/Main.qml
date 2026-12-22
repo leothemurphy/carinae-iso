@@ -4,7 +4,10 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import QtQuick.Dialogs
+import QtQuick.Effects
+import QtQuick.Controls as QC
 import "file:///usr/local/share/carinaeos/comum/tema"
+import "file:///usr/local/share/carinaeos/comum/glifos"
 
 ApplicationWindow {
     id: janela
@@ -15,13 +18,54 @@ ApplicationWindow {
     minimumHeight: 500
     visible: true
     title: "Configurações"
-    color: Tema.c("#1e1d24")
+    color: Tema.c("#16141d")
+
+    // o fundo: o papel de parede desfocado e escurecido com as nossas cores (como vidro fosco)
+    Image {
+        id: papelFundo
+        anchors.fill: parent
+        source: ajustes.papel ? "file://" + ajustes.papel : ""
+        fillMode: Image.PreserveAspectCrop
+        sourceSize: Qt.size(640, 400)
+        asynchronous: true
+        visible: false
+    }
+    MultiEffect {
+        anchors.fill: parent
+        source: papelFundo
+        visible: papelFundo.status === Image.Ready
+        blurEnabled: true; blur: 1.0; blurMax: 64
+        saturation: 0.15
+    }
+    Rectangle {
+        anchors.fill: parent
+        gradient: Gradient {
+            GradientStop { position: 0; color: Tema.rgba(0.09, 0.08, 0.14, papelFundo.status === Image.Ready ? 0.72 : 1) }
+            GradientStop { position: 1; color: Tema.rgba(0.07, 0.06, 0.10, papelFundo.status === Image.Ready ? 0.80 : 1) }
+        }
+    }
 
     readonly property color fundoLado: Tema.c("#25232c")
     readonly property color cartao: Tema.c("#2d2b35")
     readonly property color texto: Tema.c("#f2f0f6")
     readonly property color suave: Tema.c("#a8a3b6")
-    readonly property color realce: Tema.c("#7aa7ff")
+    readonly property color realce: Tema.c("#a993ff")          // lilás (o lótus, mais claro: lê-se bem no escuro)
+    readonly property color realceTexto: Tema.c("#1d1b24")
+    readonly property color vidro: Tema.rgba(0.08, 0.07, 0.12, 0.55)      // a barra do lado e os cartões, sobre o papel
+    readonly property color vidroCartao: Tema.rgba(1, 1, 1, 0.055)
+    // as páginas por onde se passou (← →)
+    property var historico: []
+    property int posHist: -1
+    property bool aNavegar: false
+    function irPara(p) { if (p !== pagina) pagina = p }
+    function guardarHistorico() {
+        if (!aNavegar) {
+            const h = historico.slice(0, posHist + 1); h.push(pagina); historico = h; posHist = h.length - 1;
+        }
+        aNavegar = false;
+    }
+    function voltar() { if (posHist > 0) { aNavegar = true; posHist--; pagina = historico[posHist] } }
+    function avancar() { if (posHist < historico.length - 1) { aNavegar = true; posHist++; pagina = historico[posHist] } }
     property string msgVista: ""             // a mensagem de baixo some sozinha passados uns segundos        // Configurações › Dock: mostrar os modelos clássicos
     readonly property color linha: Tema.rgba(1, 1, 1, 0.07)
     property string pagina: ajustes.inicio
@@ -30,7 +74,7 @@ ApplicationWindow {
         for (const s of ajustes.seccoes) if (s.id === pagina) return s;
         return ajustes.seccoes[0];
     }
-    onPaginaChanged: { ajustes.ler(pagina); lerCentral(pagina); if (pagina === "contas") prepararContas(); }
+    onPaginaChanged: { guardarHistorico(); ajustes.ler(pagina); lerCentral(pagina); if (pagina === "contas") prepararContas(); }
     // as páginas que eram da Central: cada uma lê o seu estado ao abrir
     function lerCentral(p: string): void {
         if (typeof central === "undefined" || !central) return;
@@ -94,7 +138,7 @@ ApplicationWindow {
         running: janela.active && ["som", "ecras", "energia", "wifi", "rede", "bluetooth", "partilha", "impressoras", "rato"].indexOf(janela.pagina) !== -1
         onTriggered: ajustes.ler(janela.pagina)
     }
-    Component.onCompleted: { ajustes.ler(pagina); lerCentral(pagina); if (pagina === "contas") prepararContas(); }
+    Component.onCompleted: { guardarHistorico(); ajustes.ler(pagina); lerCentral(pagina); if (pagina === "contas") prepararContas(); }
 
     // ---- aplicativos instalados ---------------------------------------------------------------------
     property string procuraApps: ajustes.procuraInicial
@@ -121,21 +165,21 @@ ApplicationWindow {
     function sem(t) { return (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); }
 
     // ---- peças ------------------------------------------------------------------------------------
-    component Grupo: Rectangle {      // cartão arredondado com linhas, como no libadwaita
+    component Grupo: Rectangle {      // cartão de vidro arredondado com linhas
         default property alias linhas: col.data
         property string titulo: ""
         Layout.fillWidth: true
-        implicitHeight: col.implicitHeight + (titulo !== "" ? 30 : 0)
+        implicitHeight: col.implicitHeight + (titulo !== "" ? 28 : 0)
         color: "transparent"
-        Text { visible: parent.titulo !== ""; text: parent.titulo; color: janela.texto; font.pixelSize: 14; font.weight: Font.DemiBold }
+        Text { visible: parent.titulo !== ""; x: 4; text: parent.titulo; color: janela.suave; font.pixelSize: 13; font.weight: Font.DemiBold }
         Rectangle {
-            y: parent.titulo !== "" ? 30 : 0
+            y: parent.titulo !== "" ? 28 : 0
             width: parent.width
             height: col.implicitHeight
-            radius: 12
-            color: janela.cartao
+            radius: 16
+            color: janela.vidroCartao
             border.width: 1
-            border.color: janela.linha
+            border.color: Tema.rgba(1, 1, 1, 0.07)
             clip: true
             Column { id: col; width: parent.width }
         }
@@ -149,16 +193,24 @@ ApplicationWindow {
         property bool clicavel: false
         signal carregado()
         width: parent ? parent.width : 0
-        height: Math.max(56, cols.implicitHeight + 22)
-        color: clicavel && ml.containsMouse ? Tema.rgba(1, 1, 1, 0.04) : "transparent"
+        height: Math.max(52, cols.implicitHeight + 20)
+        color: clicavel && ml.containsMouse ? Tema.rgba(1, 1, 1, 0.05) : "transparent"
         Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 1; color: janela.linha }
+        // o ícone: o nosso quadrado de cor, se houver; senão o do tema
+        IconeQuadrado {
+            id: icq
+            visible: lin.icone !== "" && tem
+            x: 16; anchors.verticalCenter: parent.verticalCenter
+            nome: lin.icone; lado: 26
+        }
         Image {
-            id: ic
-            visible: lin.icone !== ""
+            id: ict
+            visible: lin.icone !== "" && !icq.tem
             x: 16; anchors.verticalCenter: parent.verticalCenter
             width: 22; height: 22; sourceSize: Qt.size(44, 44)
-            source: lin.icone !== "" ? "image://icone/" + lin.icone : ""
+            source: visible ? "image://icone/" + lin.icone : ""
         }
+        Item { id: ic; visible: lin.icone !== ""; x: 16; width: icq.tem ? 26 : 22; height: 1 }
         Column {
             id: cols
             anchors.left: ic.visible ? ic.right : parent.left
@@ -166,13 +218,13 @@ ApplicationWindow {
             anchors.right: dir.left
             anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
-            Text { width: parent.width; text: lin.titulo; color: janela.texto; font.pixelSize: 14; elide: Text.ElideRight }
+            Text { width: parent.width; text: lin.titulo; color: janela.texto; font.pixelSize: 14; font.weight: Font.Medium; elide: Text.ElideRight }
             Text { visible: lin.sub !== ""; width: parent.width; text: lin.sub; color: janela.suave; font.pixelSize: 12; wrapMode: Text.WordWrap }
         }
         Row { id: dir; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; spacing: 8 }
         MouseArea { id: ml; anchors.fill: parent; enabled: lin.clicavel; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lin.carregado(); z: -1 }
     }
-    component Seta: Text { text: "›"; color: janela.suave; font.pixelSize: 20 }
+    component Seta: Glifo { nome: "seta"; cor: janela.suave; width: 16; height: 16; espessura: 2.4 }
     component Mod: Grupo {
         id: gm
         property string ident: ""
@@ -222,11 +274,30 @@ ApplicationWindow {
                 source: "image://icone/" + (parent.mudo ? "audio-volume-muted" : "audio-volume-high"); opacity: parent.mudo ? 0.6 : 1 }
         MouseArea { id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.carregado() }
     }
+    component Switch: QC.Switch {
+        id: sw
+        implicitWidth: 46; implicitHeight: 26
+        padding: 0
+        indicator: Rectangle {
+            width: 46; height: 26; radius: 13
+            y: (sw.height - height) / 2
+            color: sw.checked ? janela.realce : Tema.rgba(1, 1, 1, 0.16)
+            opacity: sw.enabled ? 1 : 0.45
+            Behavior on color { ColorAnimation { duration: 140 } }
+            Rectangle {
+                width: 20; height: 20; radius: 10; y: 3
+                x: sw.checked ? parent.width - width - 3 : 3
+                color: sw.checked ? janela.realceTexto : Tema.c("#e9e6f2")
+                Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            }
+        }
+        contentItem: Item {}
+    }
     component Combo: ComboBox {
         id: cb
         width: 220; height: 34
         contentItem: Text { leftPadding: 12; rightPadding: 28; text: cb.displayText; color: janela.texto; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13; elide: Text.ElideRight }
-        background: Rectangle { radius: 8; color: Tema.rgba(1, 1, 1, cb.hovered ? 0.12 : 0.07); border.width: 1; border.color: janela.linha }
+        background: Rectangle { radius: 17; color: Tema.rgba(1, 1, 1, cb.hovered ? 0.12 : 0.07); border.width: 1; border.color: janela.linha }
         indicator: Text { x: cb.width - 22; anchors.verticalCenter: parent.verticalCenter; text: "▾"; color: janela.suave }
         popup: Popup {
             y: cb.height + 4; width: cb.width; padding: 4
@@ -252,12 +323,21 @@ ApplicationWindow {
         onActivated: (i) => ajustes.energiaMudar(chave, opcoes[i][0])
     }
     component Botao: Rectangle {
+        id: botaoEnter
+        // 17/12: o Enter carrega no botão principal, mas só dentro de uma janelinha de confirmação
+        property bool semEnter: false
+        function naJanelinha() {
+            for (let p = parent; p; p = p.parent) if (String(p).indexOf("QQuickPopupItem") === 0) return true;
+            return false;
+        }
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false
+                   enabled: botaoEnter.visible && botaoEnter.enabled && !botaoEnter.semEnter && botaoEnter.principal && botaoEnter.naJanelinha(); onActivated: botaoEnter.carregado() }
         property string texto: ""
         property bool principal: false
         signal carregado()
-        implicitWidth: tb.implicitWidth + 28; implicitHeight: 34; radius: 8
+        implicitWidth: tb.implicitWidth + 30; implicitHeight: 34; radius: 17
         color: principal ? (mb.containsMouse ? Qt.lighter(janela.realce, 1.08) : janela.realce) : (mb.containsMouse ? Tema.rgba(1, 1, 1, 0.14) : Tema.rgba(1, 1, 1, 0.08))
-        Text { id: tb; anchors.centerIn: parent; text: parent.texto; color: parent.principal ? Tema.c("#0b1530") : janela.texto; font.pixelSize: 13; font.weight: Font.DemiBold }
+        Text { id: tb; anchors.centerIn: parent; text: parent.texto; color: parent.principal ? janela.realceTexto : janela.texto; font.pixelSize: 13; font.weight: Font.DemiBold }
         MouseArea { id: mb; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.carregado() }
     }
     component Deslizante: Slider {
@@ -282,52 +362,96 @@ ApplicationWindow {
         }
     }
 
-    // ---- barra lateral ---------------------------------------------------------------------------
+    // ---- barra lateral: vidro, o perfil, e as páginas por grupos com os nossos ícones ---------------------
     Rectangle {
         id: lado
-        width: 270
-        height: parent.height
-        color: janela.fundoLado
-        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: janela.linha }
+        x: 8; y: 8
+        width: 262
+        height: parent.height - 16
+        radius: 20
+        color: janela.vidro
+        border.width: 1; border.color: Tema.rgba(1, 1, 1, 0.08)
 
-        Text { x: 20; y: 18; text: "Configurações"; color: janela.texto; font.pixelSize: 16; font.weight: Font.DemiBold }
         Rectangle {
             id: caixa
-            x: 12; y: 52
-            width: parent.width - 24; height: 36; radius: 8
-            color: Tema.rgba(1, 1, 1, 0.07)
-            Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: "⌕"; color: janela.suave; font.pixelSize: 16 }
+            x: 12; y: 12
+            width: parent.width - 24; height: 36; radius: 18
+            color: Tema.rgba(1, 1, 1, procura.activeFocus ? 0.12 : 0.07)
+            Glifo { x: 12; anchors.verticalCenter: parent.verticalCenter; nome: "pesquisa"; cor: janela.suave; width: 16; height: 16 }
             TextField {
                 id: procura
-                x: 30; width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter
+                x: 34; width: parent.width - 42; anchors.verticalCenter: parent.verticalCenter
                 background: Item {}
                 color: janela.texto
-                placeholderText: "Pesquisar nas configurações"
+                placeholderText: "Procurar nas configurações"
                 placeholderTextColor: janela.suave
                 font.pixelSize: 13
             }
         }
+        // quem está a usar o computador
+        Item {
+            id: perfil
+            x: 12; anchors.top: caixa.bottom; anchors.topMargin: 12
+            width: parent.width - 24; height: 46
+            Rectangle {
+                id: avatar
+                x: 4; anchors.verticalCenter: parent.verticalCenter
+                width: 36; height: 36; radius: 18
+                color: janela.realce
+                clip: true
+                Text { anchors.centerIn: parent; visible: !fotoPerfil.visible
+                       text: (ajustes.perfil.nome || "?").charAt(0).toUpperCase(); color: janela.realceTexto
+                       font.pixelSize: 16; font.weight: Font.Bold }
+                Image { id: fotoPerfil; anchors.fill: parent; visible: status === Image.Ready; fillMode: Image.PreserveAspectCrop
+                        source: ajustes.perfil.foto ? "file://" + ajustes.perfil.foto : "" }
+            }
+            Column {
+                anchors.left: avatar.right; anchors.leftMargin: 10; anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                Text { width: parent.width; text: ajustes.perfil.nome || ""; color: janela.texto; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                Text { width: parent.width; text: ajustes.perfil.sub || ""; color: janela.suave; font.pixelSize: 12; elide: Text.ElideRight }
+            }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: janela.irPara("utilizadores") }
+        }
         ListView {
             id: listaLado
-            anchors.top: caixa.bottom; anchors.topMargin: 10
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+            anchors.top: perfil.bottom; anchors.topMargin: 8
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 10
             x: 8; width: parent.width - 16
             clip: true
-            spacing: 2
+            spacing: 1
             model: ajustes.seccoes.filter(s => procura.text === "" || janela.sem(s.nome + " " + s.palavras).indexOf(janela.sem(procura.text)) !== -1)
-            ScrollBar.vertical: ScrollBar {}
-            delegate: Rectangle {
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            delegate: Item {
+                id: itLado
                 required property var modelData
+                required property int index
+                readonly property bool novoGrupo: index > 0 && procura.text === "" && listaLado.model[index - 1].grupo !== modelData.grupo
+                readonly property bool sel: janela.pagina === modelData.id
                 width: listaLado.width
-                height: 40
-                radius: 8
-                color: janela.pagina === modelData.id ? Tema.rgba(1, 1, 1, 0.10) : (mr.containsMouse ? Tema.rgba(1, 1, 1, 0.05) : "transparent")
-                Image { id: li; x: 12; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: "image://icone/" + parent.modelData.icone }
-                Text { anchors.left: li.right; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.nome; color: janela.texto; font.pixelSize: 14 }
-                Text { visible: parent.modelData.cmd !== ""; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
-                       text: "↗"; color: janela.suave; font.pixelSize: 13 }
-                MouseArea { id: mr; anchors.fill: parent; hoverEnabled: true
-                            onClicked: parent.modelData.cmd !== "" ? ajustes.abrir(parent.modelData.cmd) : janela.pagina = parent.modelData.id }
+                height: 34 + (novoGrupo ? 12 : 0)
+                Rectangle {
+                    visible: itLado.novoGrupo
+                    x: 14; y: 5; width: parent.width - 28; height: 1; color: Tema.rgba(1, 1, 1, 0.07)
+                }
+                Rectangle {
+                    y: itLado.novoGrupo ? 12 : 0
+                    width: parent.width; height: 34; radius: 17
+                    color: itLado.sel ? janela.realce : (mr.containsMouse ? Tema.rgba(1, 1, 1, 0.07) : "transparent")
+                    Behavior on color { ColorAnimation { duration: 120 } }
+                    IconeQuadrado { id: li; x: 9; anchors.verticalCenter: parent.verticalCenter; nome: itLado.modelData.icone; lado: 22
+                                    visible: tem }
+                    Image { x: 9; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; sourceSize: Qt.size(40, 40)
+                            visible: !li.tem; source: visible ? "image://icone/" + itLado.modelData.icone : "" }
+                    Text { anchors.left: li.right; anchors.leftMargin: 11; anchors.right: seta.left; anchors.rightMargin: 4
+                           anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+                           text: itLado.modelData.nome; font.pixelSize: 13
+                           color: itLado.sel ? janela.realceTexto : janela.texto; font.weight: itLado.sel ? Font.DemiBold : Font.Normal }
+                    Text { id: seta; visible: itLado.modelData.cmd !== ""; anchors.right: parent.right; anchors.rightMargin: 12
+                           anchors.verticalCenter: parent.verticalCenter; text: "↗"; color: itLado.sel ? janela.realceTexto : janela.suave; font.pixelSize: 12 }
+                    MouseArea { id: mr; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: itLado.modelData.cmd !== "" ? ajustes.abrir(itLado.modelData.cmd) : janela.irPara(itLado.modelData.id) }
+                }
             }
         }
     }
@@ -335,10 +459,30 @@ ApplicationWindow {
     // ---- conteúdo ------------------------------------------------------------------------------------
     Item {
         anchors.left: lado.right
+        anchors.leftMargin: 8
         anchors.right: parent.right
         height: parent.height
 
-        Text { id: cab; anchors.horizontalCenter: parent.horizontalCenter; y: 18; text: janela.seccao.nome; color: janela.texto; font.pixelSize: 16; font.weight: Font.DemiBold }
+        Row {
+            id: cab
+            x: 20; y: 16; height: 34
+            spacing: 4
+            Repeater {
+                model: [["voltar", 180], ["avancar", 0]]
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool pode: modelData[0] === "voltar" ? janela.posHist > 0 : janela.posHist < janela.historico.length - 1
+                    width: 30; height: 30; radius: 15; anchors.verticalCenter: parent.verticalCenter
+                    color: mn.containsMouse && pode ? Tema.rgba(1, 1, 1, 0.10) : "transparent"
+                    Glifo { anchors.centerIn: parent; nome: "seta"; width: 16; height: 16; rotation: parent.modelData[1]
+                            cor: janela.texto; espessura: 2.4; opacity: parent.pode ? 1 : 0.3 }
+                    MouseArea { id: mn; anchors.fill: parent; hoverEnabled: true
+                                onClicked: if (parent.pode) (parent.modelData[0] === "voltar" ? janela.voltar() : janela.avancar()) }
+                }
+            }
+            Text { leftPadding: 8; anchors.verticalCenter: parent.verticalCenter; text: janela.seccao.nome; color: janela.texto
+                   font.pixelSize: 20; font.weight: Font.Bold }
+        }
         Timer { id: tempoMsg; interval: 6000; onTriggered: janela.msgVista = ajustes.mensagem }
         Connections { target: ajustes; function onMudou() { if (ajustes.mensagem !== janela.msgVista && ajustes.mensagem !== "Desinstalando…") tempoMsg.restart() } }
         Rectangle {
@@ -400,9 +544,44 @@ ApplicationWindow {
 
             ColumnLayout {
                 id: pag
-                width: Math.min(rolar.availableWidth - 48, 640)
+                width: Math.min(rolar.availableWidth - 48, 680)
                 x: (rolar.availableWidth - width) / 2
                 spacing: 22
+
+                // o cartão de cima: o ícone grande, o nome e o que se faz aqui (e o papel de parede, onde faz sentido)
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 112
+                    radius: 20
+                    color: janela.vidroCartao
+                    border.width: 1; border.color: Tema.rgba(1, 1, 1, 0.07)
+                    clip: true
+                    readonly property bool comPapel: ["aparencia", "dock", "entrada", "janelas"].indexOf(janela.pagina) !== -1 && ajustes.papel !== ""
+                    IconeQuadrado { id: heroIc; x: 22; anchors.verticalCenter: parent.verticalCenter; nome: janela.seccao.icone; lado: 52; visible: tem }
+                    Column {
+                        anchors.left: heroIc.visible ? heroIc.right : parent.left; anchors.leftMargin: heroIc.visible ? 18 : 24
+                        anchors.right: heroPapel.visible ? heroPapel.left : parent.right; anchors.rightMargin: 18
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+                        Text { width: parent.width; text: janela.seccao.nome; color: janela.texto; font.pixelSize: 17; font.weight: Font.Bold; elide: Text.ElideRight }
+                        Text { width: parent.width; text: janela.seccao.desc || ""; color: janela.suave; font.pixelSize: 13; wrapMode: Text.WordWrap }
+                    }
+                    Rectangle {
+                        id: heroPapel
+                        visible: parent.comPapel && pag.width > 520
+                        anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                        width: 168; height: 92; radius: 14; clip: true
+                        color: "transparent"
+                        Image { anchors.fill: parent; source: heroPapel.visible ? "file://" + ajustes.papel : ""; fillMode: Image.PreserveAspectCrop
+                                sourceSize: Qt.size(336, 184); asynchronous: true
+                                layer.enabled: true
+                                layer.effect: MultiEffect { maskEnabled: true; maskSource: mascaraPapel } }
+                        Rectangle { id: mascaraPapel; anchors.fill: parent; radius: 14; visible: false; layer.enabled: true }
+                        Text { anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 8
+                               text: Qt.formatTime(new Date(), "hh:mm"); color: "white"; font.pixelSize: 11; font.weight: Font.DemiBold
+                               style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.4) }
+                    }
+                }
 
                 // ===== Wi-Fi =====
                 Grupo {
@@ -522,10 +701,6 @@ ApplicationWindow {
                     titulo: "Bloqueio de anúncios"
                     Linha { titulo: "Escudo — bloquear anúncios e rastreadores pelo DNS…"; sub: "Como o Pi-hole, com as mesmas listas; também para a rede de casa"
                             icone: "security-high"; clicavel: true; onCarregado: ajustes.abrir("carinaeos-escudo"); Seta {} }
-                }
-                Grupo {
-                    visible: janela.pagina === "rede"
-                    Linha { titulo: "Nome deste computador na rede"; sub: janela.e.nomePc || "" ; icone: "computer" }
                 }
 
                 // pastas partilhadas na rede (abrem no Documentos)
@@ -882,8 +1057,6 @@ ApplicationWindow {
                             icone: "notifications-disabled"
                             Switch { checked: !!janela.e.naoIncomodar; onToggled: ajustes.naoIncomodar(checked) } }
                     Linha { titulo: "Mostrar um aviso de teste"; icone: "preferences-desktop-notification"; clicavel: true; onCarregado: ajustes.avisoTeste(); Seta {} }
-                    Linha { titulo: "Avisos guardados"; sub: (janela.e.historico || 0) + " — veja-os e limpe-os na central de ajustes (ao lado do relógio)" }
-                    Linha { titulo: "Quem mostra os avisos"; sub: janela.e.servidor ? janela.e.servidor + " (CarinaeOS)" : "Ninguém — a Aurora não está a correr?" }
                 }
 
                 // ===== Pesquisa =====
@@ -944,38 +1117,25 @@ ApplicationWindow {
                 Grupo {
                     visible: janela.pagina === "acessibilidade"
                     titulo: "Ver melhor"
-                    Linha { titulo: "Tamanho do texto"; sub: (janela.e.texto || 100) + "% (vale a partir do próximo início de sessão)"
+                    Linha { titulo: "Tamanho do texto nos aplicativos"; sub: (janela.e.texto || 100) + "% · vale ao entrar de novo na sessão. Para aumentar tudo (barra, Dock e janelas): Telas › escala"
                             Combo {
                                 readonly property var op: [100, 110, 125, 150, 175, 200]
                                 model: op.map(x => x + "%")
                                 currentIndex: Math.max(0, op.indexOf(janela.e.texto || 100))
                                 onActivated: (i) => ajustes.acessMudar("texto", op[i])
                             } }
-                    Linha { titulo: "Tamanho do cursor"
-                            Combo {
-                                readonly property var op: [[24, "Normal"], [32, "Grande"], [48, "Muito grande"], [64, "Enorme"]]
-                                model: op.map(x => x[1])
-                                currentIndex: Math.max(0, op.findIndex(x => x[0] === (janela.e.cursor || 24)))
-                                onActivated: (i) => ajustes.acessMudar("cursor", op[i][0])
-                            } }
-                    Linha { titulo: "Animações"; sub: "Desligue se os movimentos no ecrã o incomodarem"
+                    Linha { titulo: "Animações nos programas"; sub: "Desligue se os movimentos dentro dos programas o incomodarem (as das janelas: Janelas → Velocidade das animações)"
                             Switch { checked: janela.e.animacoes !== false; onToggled: ajustes.acessMudar("animacoes", checked) } }
-                }
-                Grupo {
-                    visible: janela.pagina === "acessibilidade"
-                    titulo: "Teclado"
-                    Linha { titulo: "Repetição das teclas, Num Lock…"; clicavel: true; onCarregado: janela.pagina = "teclado"; Seta {} }
                 }
 
                 // ===== Privacidade =====
                 Grupo {
                     visible: janela.pagina === "privacidade"
                     Linha {
-                        titulo: "Mostrar recentes no Launchpad"
+                        titulo: "Mostrar recentes no lançador"
                         sub: "Ao passar o mouse num aplicativo: os últimos documentos, sites ou conversas (lidos só neste computador)"
                         Switch { checked: janela.e.recentes !== false; onToggled: ajustes.definirRecentes(checked) }
                     }
-                    Linha { titulo: "Bloqueio da tela…"; sub: "Energia: bloquear quando o ecrã se desliga e ao suspender"; clicavel: true; onCarregado: janela.pagina = "energia"; Seta {} }
                 }
 
                 Grupo {
@@ -1020,8 +1180,25 @@ ApplicationWindow {
                             sub: "Nos Documentos: botão direito › “Trancar com senha”. A pasta só abre com a senha e por dentro fica cifrada (AES-256)." }
                     Linha { titulo: "Aplicativos com senha"; sub: "Escolha aplicativos que pedem uma senha para abrir (por exemplo o WhatsApp ou o navegador)"
                             icone: "object-locked"; clicavel: true; onCarregado: central.abrir("carinaeos-cadeado aplicativos"); Seta {} }
-                    Linha { titulo: "Cofres"; sub: "Pastas cifradas que abre e fecha no Cadeado"
-                            icone: "security-medium"; clicavel: true; onCarregado: central.abrir("kcmshell6 kcm_plasmavault 2>/dev/null || plasma-vault"); Seta {} }
+                    Linha { titulo: "Cofre do Documentos"; sub: "Ficheiros, apps e páginas trancados, num só sítio (abre o Documentos no Cofre)"
+                            icone: "security-medium"; clicavel: true; onCarregado: ajustes.abrir("carinaeos-arquivos carinae:cofre"); Seta {} }
+                }
+                Grupo {
+                    visible: janela.pagina === "cadeado"
+                    titulo: "Senha do Cofre e dos apps"
+                    Linha { titulo: "Mudar a senha"; icone: "dialog-password"
+                            sub: janela.e.cadSenha === false ? "Ainda não há senha: escolha-a em «Aplicativos com senha»"
+                                 : "Abre o Cofre do Documentos e os apps trancados. Nada sai do Cofre: tudo passa a abrir com a senha nova. Os ficheiros trancados mantêm a senha de cada um."
+                            Botao { texto: "Mudar…"; visible: janela.e.cadSenha !== false; onCarregado: dlgCofreSenha.abrir() } }
+                    Linha { titulo: "Código de recuperação"; icone: "document-save"
+                            sub: janela.e.cadRecuperacao ? "Criado a " + (janela.e.cadRecuperacaoQuando || "?") + ". Se esquecer a senha, é com ele que escolhe uma nova. Criar outro anula o anterior."
+                                 : "Ainda não tem. Sem ele, quem esquecer a senha perde o acesso ao Cofre e aos apps trancados."
+                            Botao { texto: janela.e.cadRecuperacao ? "Criar outro…" : "Criar…"; principal: !janela.e.cadRecuperacao
+                                    visible: janela.e.cadSenha !== false; onCarregado: dlgCofreCodigo.abrir() } }
+                    Linha { titulo: "Esqueci a senha"; icone: "help-contents"
+                            sub: janela.e.cadRecuperacao ? "Com o código de recuperação, escolha uma senha nova (tudo continua no Cofre)."
+                                 : "Só é possível com um código de recuperação criado antes."
+                            Botao { texto: "Recuperar…"; visible: !!janela.e.cadRecuperacao; onCarregado: dlgCofreRecuperar.abrir() } }
                 }
 
                 // ===== Partilha =====
@@ -1258,12 +1435,6 @@ ApplicationWindow {
                     Linha { titulo: "Sistema de janelas"; sub: janela.e.janelas || "" }
                     Linha { titulo: "Núcleo (kernel)"; sub: janela.e.nucleo || "" }
                     Linha { titulo: "Feito a partir de"; sub: janela.e.base || "" }
-                }
-                Grupo {
-                    visible: janela.pagina === "sistema"
-                    Linha { titulo: "Atualizações e aplicativos"; sub: "Órbita"; clicavel: true; onCarregado: ajustes.abrir("carinaeos-orbita"); Seta {} }
-                    Linha { titulo: "Drivers e hardware"; sub: "Central do CarinaeOS"; clicavel: true; onCarregado: ajustes.abrir("carinaeos-central drivers"); Seta {} }
-                    Linha { titulo: "Manual do CarinaeOS"; clicavel: true; onCarregado: ajustes.abrir("carinaeos-manual"); Seta {} }
                 }
 
                 // ===== Aplicativos (como o "Aplicativos instalados" do Windows) =====
@@ -1722,30 +1893,29 @@ ApplicationWindow {
                             sub: ajustes.lupa <= 1.01 ? "Desligada" : Math.round((ajustes.lupa - 1) * 100) + "% maior"
                             Deslizante { from: 1.0; to: 2.6; stepSize: 0.05; alvo: ajustes.lupa; onPressedChanged: if (!pressed) ajustes.definirLupa(value) } }
                 }
-                Mod { ident: "roda"; pag: "dock" }
-                Mod { ident: "meio"; pag: "dock" }
                 Grupo {
-                    visible: janela.pagina === "dock" && !janela.e.carinae
-                    titulo: "Posição"
+                    visible: janela.pagina === "dock" && !!janela.e.carinae
+                    titulo: "Mostrar a Dock"
                     Item {
-                        width: parent.width; height: 70
-                        Row {
-                            anchors.centerIn: parent
-                            spacing: 10
+                        width: parent.width; height: 64
+                        Flow {
+                            x: 14; width: parent.width - 28
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
                             Repeater {
-                                model: [["bottom", "Embaixo"], ["left", "À esquerda"], ["right", "À direita"], ["top", "Em cima"]]
+                                model: [["sempre", "Sempre visível"], ["esconder", "Esconder e aparecer com o rato"], ["nao", "Sem Dock"]]
                                 delegate: Botao {
                                     required property var modelData
                                     texto: modelData[1]
-                                    principal: (janela.e.posicao || "bottom") === modelData[0]
-                                    onCarregado: { ajustes.definirDock("posicao", modelData[0]); ajustes.ler("dock"); }
+                                    principal: (janela.e.visibilidade || "sempre") === modelData[0]
+                                    onCarregado: { ajustes.definirDock("visibilidade", modelData[0]); ajustes.ler("dock"); }
                                 }
                             }
                         }
                     }
-                    Linha { titulo: "Esconder automaticamente"; sub: "Aparece quando o mouse chega à beira da tela"
-                            Switch { checked: !!janela.e.esconder; onToggled: ajustes.definirDock("esconder", checked) } }
                 }
+                Mod { ident: "roda"; pag: "dock" }
+                Mod { ident: "meio"; pag: "dock" }
                 Grupo {
                     visible: janela.pagina === "dock"
                     titulo: "Separadores"
@@ -1781,16 +1951,7 @@ ApplicationWindow {
                 Mod { ident: "sombra"; pag: "janelas" }
                 Mod { ident: "transparencia"; pag: "janelas" }
                 Mod { ident: "foco"; pag: "janelas" }
-                Mod { ident: "gelatina"; pag: "janelas" }
-                Mod { ident: "desfoque"; pag: "janelas" }
                 Mod { ident: "velocidade"; pag: "janelas" }
-                Text {
-                    // na sessão Wayland os efeitos (do picom) não existem: ficam só no X11
-                    visible: janela.pagina === "janelas" && !ajustes.mods.some(m => m.id === "sombra")
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap; color: janela.suave; font.pixelSize: 12
-                    text: "As animações, sombras, transparência, vidro fosco e a posição dos botões das janelas só existem na sessão X11."
-                }
 
                 Grupo {
                     visible: janela.pagina === "janelas"
@@ -1976,7 +2137,7 @@ ApplicationWindow {
                                     onCarregado: if (!central.ocupado) central.instalarPrograma(pw.modelData.flatpak) }
                         }
                     }
-                    Linha { titulo: "Outros programas"; sub: "Procure na Órbita. Um .exe sem versão para Linux: dois cliques nele e o CarinaeOS oferece o Bottles."
+                    Linha { titulo: "Outros programas"; sub: "Procure na Órbita. Um .exe sem versão para Linux: dois cliques nele e o CarinaeOS instala-o (pelo Wine, cada programa na sua caixa)."
                             icone: "carinaeos-orbita"; clicavel: true; onCarregado: central.abrir("carinaeos-orbita"); Seta {} }
                 }
                 Grupo {
@@ -2146,7 +2307,57 @@ ApplicationWindow {
                                                  icone: modelData.touchpad ? "input-touchpad" : "input-mouse" } }
                 }
 
-                Mod { ident: "cursor"; pag: "rato" }
+                Grupo {
+                    visible: janela.pagina === "rato"
+                    titulo: "Cursor"
+                    // Modelo: todos os temas de cursor instalados, com prévia (os do CarinaeOS primeiro)
+                    Item {
+                        width: parent.width
+                        height: subModelo.implicitHeight + fluxoCursor.implicitHeight + 42
+                        Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 1; color: janela.linha }
+                        Text { x: 16; y: 14; text: "Modelo"; color: janela.texto; font.pixelSize: 14 }
+                        Text {
+                            id: subModelo
+                            x: 16; y: 34; width: parent.width - 32; wrapMode: Text.WordWrap; color: janela.suave; font.pixelSize: 12
+                            text: janela.e.cursorInstalado === false ? "Os cursores do CarinaeOS não estão instalados"
+                                  : "Seta, mão, texto e «a abrir». Na sessão Wayland muda logo; nas apps já abertas, ao reabri-las."
+                        }
+                        Flow {
+                            id: fluxoCursor
+                            x: 16; y: subModelo.y + subModelo.implicitHeight + 12; width: parent.width - 32
+                            spacing: 10
+                            Repeater {
+                                model: janela.pagina === "rato" ? (janela.e.cursorModelos || []) : []
+                                delegate: Rectangle {
+                                    id: tileCur
+                                    required property var modelData
+                                    readonly property bool escolhido: modelData.id === janela.e.cursorTema
+                                    width: 212; height: 92; radius: 10
+                                    color: maCur.containsMouse ? Tema.rgba(1, 1, 1, 0.05) : "transparent"
+                                    border.width: escolhido ? 2 : 1
+                                    border.color: escolhido ? janela.realce : janela.linha
+                                    Image {
+                                        x: 12; y: 10; width: 188; height: 48
+                                        fillMode: Image.PreserveAspectFit; cache: false; smooth: true
+                                        source: tileCur.modelData.previa ? "file://" + tileCur.modelData.previa : ""
+                                    }
+                                    Text { x: 12; y: 64; width: parent.width - 24; elide: Text.ElideRight
+                                           text: tileCur.modelData.nome; color: janela.texto; font.pixelSize: 13
+                                           font.weight: tileCur.escolhido ? Font.DemiBold : Font.Normal }
+                                    MouseArea { id: maCur; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                onClicked: ajustes.cursorMudar("tema", tileCur.modelData.id) }
+                                }
+                            }
+                        }
+                    }
+                    Linha { titulo: "Tamanho"
+                            Combo {
+                                readonly property var op: [[24, "Normal"], [32, "Grande"], [48, "Muito grande"], [64, "Enorme"]]
+                                model: op.map(x => x[1])
+                                currentIndex: Math.max(0, op.findIndex(x => x[0] === (janela.e.cursorTam || 24)))
+                                onActivated: (i) => ajustes.cursorMudar("tamanho", op[i][0])
+                            } }
+                }
                 Mod { ident: "achar"; pag: "rato" }
 
                 // ===== Impressoras =====
@@ -2189,26 +2400,6 @@ ApplicationWindow {
                             icone: "preferences-other"; clicavel: true; onCarregado: Qt.openUrlExternally("http://localhost:631/printers/"); Seta {} }
                 }
 
-                // ===== secções que abrem o módulo completo =====
-                Grupo {
-                    visible: false
-                    Linha {
-                        titulo: "Abrir " + janela.seccao.nome
-                        sub: "As opções completas abrem numa janela própria."
-                        icone: janela.seccao.icone
-                        clicavel: true
-                        onCarregado: ajustes.completo(janela.pagina)
-                        Seta {}
-                    }
-                }
-
-                // "mais opções" no fim das páginas que o têm
-                Botao {
-                    visible: janela.seccao.completo
-                    Layout.alignment: Qt.AlignHCenter
-                    texto: "Mais opções…"
-                    onCarregado: ajustes.completo(janela.pagina)
-                }
                 Item { Layout.preferredHeight: 40 }
             }
         }
@@ -2216,6 +2407,7 @@ ApplicationWindow {
 
     // desinstalar um aplicativo (confirmação, como no Windows)
     Popup {
+        focus: true
         id: dlgDesinstalar
         objectName: "dlgDesinstalar"
         property var app: ({})
@@ -2223,7 +2415,7 @@ ApplicationWindow {
         readonly property bool pode: !pv.aCarregar && !!pv.pode
         anchors.centerIn: parent
         modal: true; width: 460; padding: 24
-        onOpened: apagarDados.ligado = false
+        onOpened: apagarDados.ligado = true      // sem rastros, salvo se a pessoa desligar
         Overlay.modal: Rectangle { color: Tema.rgba(0, 0, 0, 0.5) }
         background: Rectangle { radius: 16; color: Tema.c("#2d2b35"); border.color: janela.linha }
         contentItem: ColumnLayout {
@@ -2237,12 +2429,26 @@ ApplicationWindow {
                    text: dlgDesinstalar.pv.aCarregar ? "Verificando…" : dlgDesinstalar.pode ? "Este aplicativo e suas informações serão desinstalados." : (dlgDesinstalar.pv.mensagem || "") }
             Text { visible: dlgDesinstalar.pode && (dlgDesinstalar.pv.mensagem || "") !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap
                    text: dlgDesinstalar.pv.mensagem || ""; color: janela.suave; font.pixelSize: 12 }
+            // exatamente o que vai sair (do recibo da instalação e do que se encontrou)
+            ColumnLayout {
+                visible: dlgDesinstalar.pode && (dlgDesinstalar.pv.itens || []).length > 0
+                Layout.fillWidth: true; spacing: 4
+                Text { text: "Vai sair:"; color: janela.texto; font.pixelSize: 13; font.weight: Font.DemiBold }
+                Repeater {
+                    model: (dlgDesinstalar.pv.itens || []).filter(t => apagarDados.ligado || t.indexOf("Configurações e dados:") !== 0)
+                    delegate: Text {
+                        required property var modelData
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "•  " + modelData; color: janela.suave; font.pixelSize: 12
+                    }
+                }
+            }
             Text { visible: dlgDesinstalar.pode && dlgDesinstalar.app.origem === "Debian"; Layout.fillWidth: true; wrapMode: Text.WordWrap
                    text: "Vai ser pedida a sua senha."; color: janela.suave; font.pixelSize: 12 }
             RowLayout {
                 visible: !!dlgDesinstalar.pv.dados; spacing: 10
                 Switch { id: apagarDados; property bool ligado: false; checked: ligado; onToggled: ligado = checked }
-                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Apagar também os dados e as configurações do aplicativo"; color: janela.texto; font.pixelSize: 13 }
+                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Apagar também as configurações e os dados do aplicativo (contas, preferências). Os seus documentos e fotos não são tocados."; color: janela.texto; font.pixelSize: 13 }
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight; spacing: 8
@@ -2255,7 +2461,9 @@ ApplicationWindow {
 
     // senha da rede (pastas compartilhadas)
     Dialog {
+        focus: true
         id: senhaRede
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false; enabled: senhaRede.opened && (sr1.text.length >= 4 && sr1.text === sr2.text); onActivated: senhaRede.accept() }
         anchors.centerIn: parent
         modal: true
         title: "Senha da rede"
@@ -2272,7 +2480,9 @@ ApplicationWindow {
 
     // senha do Wi-Fi (e rede oculta)
     Dialog {
+        focus: true
         id: senhaWifi
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false; enabled: senhaWifi.opened && (campoSenha.text !== "" || (senhaWifi.oculta && campoSsid.text !== "")); onActivated: senhaWifi.accept() }
         property string ssid: ""
         property bool oculta: false
         function abrir(nome, oc) { ssid = nome; oculta = oc; open() }
@@ -2296,7 +2506,9 @@ ApplicationWindow {
         function onSenhaWifiVista(uuid, senha) { senhaVista.senha = senha; senhaVista.open() }
     }
     Dialog {
+        focus: true
         id: senhaVista
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false; enabled: senhaVista.opened && (true); onActivated: senhaVista.close() }
         property string senha: ""
         anchors.centerIn: parent
         modal: true
@@ -2310,7 +2522,9 @@ ApplicationWindow {
 
     // IP e DNS de uma ligação
     Dialog {
+        focus: true
         id: dlgIp
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false; enabled: dlgIp.opened && (true); onActivated: dlgIp.accept() }
         property var lig: ({})
         function abrir(l) {
             lig = l;
@@ -2346,7 +2560,9 @@ ApplicationWindow {
         function onPedeCredenciaisVpn(uuid, nome, utilizador) { dlgVpn.abrir(uuid, nome, utilizador) }
     }
     Dialog {
+        focus: true
         id: dlgVpn
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false; enabled: dlgVpn.opened && (vpnUser.text !== "" && vpnSenha.text !== ""); onActivated: dlgVpn.accept() }
         property string uuid: ""
         property string nome: ""
         function abrir(u, n, utilizador) { uuid = u; nome = n; vpnUser.text = utilizador || ""; vpnSenha.text = ""; open(); (vpnUser.text ? vpnSenha : vpnUser).forceActiveFocus() }
@@ -2383,8 +2599,114 @@ ApplicationWindow {
         nameFilters: ["Imagens (*.png *.jpg *.jpeg *.webp)"]
         onAccepted: ajustes.mudarFoto(selectedFile.toString())
     }
+    // ---- Cadeado: senha do Cofre e dos apps --------------------------------------------------------
+    Connections {
+        target: ajustes
+        function onCadeadoResposta(oque, txt) {
+            if (oque === "mudar") { if (txt) cfErro.text = txt; else dlgCofreSenha.close(); cfOcupado.visible = false }
+            else if (oque === "recuperar") { if (txt) crErro.text = txt; else dlgCofreRecuperar.close(); crOcupado.visible = false }
+            else if (oque === "codigo") { dlgCofreCodigo.codigo = txt; ccOcupado.visible = false }
+            else if (oque === "codigo-erro") { ccErro.text = txt; ccOcupado.visible = false }
+        }
+    }
     Dialog {
+        focus: true
+        id: dlgCofreSenha
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false; enabled: dlgCofreSenha.opened && (true) && !cfOcupado.visible; onActivated: dlgCofreSenha.ok() }
+        background: Rectangle { radius: 12; color: janela.cartao; border.width: 1; border.color: janela.linha }
+        header: Text { text: dlgCofreSenha.title; color: janela.texto; font.pixelSize: 15; font.weight: Font.DemiBold
+                       leftPadding: 20; topPadding: 18; bottomPadding: 6 }
+        function abrir() { cfA.text = ""; cfN1.text = ""; cfN2.text = ""; cfErro.text = ""; cfOcupado.visible = false; open(); cfA.forceActiveFocus() }
+        function ok() { if (cfA.text && cfN1.text.length >= 4 && cfN1.text === cfN2.text) { cfErro.text = ""; cfOcupado.visible = true; ajustes.cadeadoMudarSenha(cfA.text, cfN1.text) } }
+        anchors.centerIn: parent
+        modal: true
+        title: "Mudar a senha do Cofre e dos apps"
+        footer: DialogButtonBox {
+            background: Item {}
+            Button { text: "Cancelar"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button { text: "Mudar"; enabled: !cfOcupado.visible && cfA.text && cfN1.text.length >= 4 && cfN1.text === cfN2.text
+                     onClicked: dlgCofreSenha.ok() }
+        }
+        ColumnLayout {
+            TextField { id: cfA; echoMode: TextInput.Password; placeholderText: "Senha atual"; Layout.preferredWidth: 320 }
+            TextField { id: cfN1; echoMode: TextInput.Password; placeholderText: "Senha nova"; Layout.preferredWidth: 320 }
+            TextField { id: cfN2; echoMode: TextInput.Password; placeholderText: "Repita a senha nova"; Layout.preferredWidth: 320; onAccepted: dlgCofreSenha.ok() }
+            Text { visible: cfN2.text.length > 0 && cfN1.text !== cfN2.text; text: "As senhas novas não são iguais."; color: Tema.c("#ff7a9a") }
+            Text { visible: cfN1.text.length > 0 && cfN1.text.length < 4; text: "A senha precisa de ter pelo menos 4 caracteres."; color: Tema.c("#ff7a9a") }
+            Text { id: cfErro; visible: text !== ""; color: Tema.c("#ff7a9a") }
+            Text { id: cfOcupado; visible: false; text: "A mudar…"; color: janela.suave }
+            Text { Layout.preferredWidth: 320; wrapMode: Text.WordWrap; color: janela.suave; font.pixelSize: 12
+                   text: "Nada sai do Cofre. O código de recuperação, se tiver, continua a valer." }
+        }
+    }
+    Dialog {
+        focus: true
+        id: dlgCofreCodigo
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false; enabled: dlgCofreCodigo.opened && (!dlgCofreCodigo.codigo) && !ccOcupado.visible; onActivated: dlgCofreCodigo.ok() }
+        background: Rectangle { radius: 12; color: janela.cartao; border.width: 1; border.color: janela.linha }
+        header: Text { text: dlgCofreCodigo.title; color: janela.texto; font.pixelSize: 15; font.weight: Font.DemiBold
+                       leftPadding: 20; topPadding: 18; bottomPadding: 6 }
+        property string codigo: ""
+        function abrir() { codigo = ""; ccA.text = ""; ccErro.text = ""; ccOcupado.visible = false; open(); ccA.forceActiveFocus() }
+        function ok() { if (ccA.text) { ccErro.text = ""; ccOcupado.visible = true; ajustes.cadeadoCriarRecuperacao(ccA.text) } }
+        anchors.centerIn: parent
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        title: codigo ? "O seu código de recuperação" : "Criar o código de recuperação"
+        footer: DialogButtonBox {
+            background: Item {}
+            Button { text: "Cancelar"; visible: !dlgCofreCodigo.codigo; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button { text: "Criar"; visible: !dlgCofreCodigo.codigo; enabled: !ccOcupado.visible && ccA.text; onClicked: dlgCofreCodigo.ok() }
+            Button { text: "Copiar"; visible: !!dlgCofreCodigo.codigo; onClicked: { ccCopia.text = dlgCofreCodigo.codigo; ccCopia.selectAll(); ccCopia.copy(); ccErro.text = "Copiado." } }
+            Button { text: "Já o guardei"; visible: !!dlgCofreCodigo.codigo; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+        }
+        ColumnLayout {
+            TextField { id: ccA; visible: !dlgCofreCodigo.codigo; echoMode: TextInput.Password; placeholderText: "Senha atual do Cofre"
+                        Layout.preferredWidth: 380; onAccepted: dlgCofreCodigo.ok() }
+            Text { visible: !dlgCofreCodigo.codigo; Layout.preferredWidth: 380; wrapMode: Text.WordWrap; color: janela.suave; font.pixelSize: 12
+                   text: "O código serve para escolher uma senha nova se esquecer a atual. Criar um novo anula o anterior." }
+            Text { visible: !!dlgCofreCodigo.codigo; text: dlgCofreCodigo.codigo; color: janela.texto
+                   font.pixelSize: 24; font.family: "monospace"; font.letterSpacing: 1; Layout.alignment: Qt.AlignHCenter }
+            Text { visible: !!dlgCofreCodigo.codigo; Layout.preferredWidth: 380; wrapMode: Text.WordWrap; color: janela.suave; font.pixelSize: 12
+                   text: "Guarde-o fora deste computador: em papel, numa foto no telemóvel ou num gestor de senhas. Ele não volta a ser mostrado. Quem o tiver pode escolher uma senha nova para o Cofre." }
+            TextInput { id: ccCopia; visible: false }
+            Text { id: ccErro; visible: text !== ""; color: text === "Copiado." ? janela.suave : Tema.c("#ff7a9a") }
+            Text { id: ccOcupado; visible: false; text: "A criar…"; color: janela.suave }
+        }
+    }
+    Dialog {
+        focus: true
+        id: dlgCofreRecuperar
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false; enabled: dlgCofreRecuperar.opened && (true) && !crOcupado.visible; onActivated: dlgCofreRecuperar.ok() }
+        background: Rectangle { radius: 12; color: janela.cartao; border.width: 1; border.color: janela.linha }
+        header: Text { text: dlgCofreRecuperar.title; color: janela.texto; font.pixelSize: 15; font.weight: Font.DemiBold
+                       leftPadding: 20; topPadding: 18; bottomPadding: 6 }
+        function abrir() { crC.text = ""; crN1.text = ""; crN2.text = ""; crErro.text = ""; crOcupado.visible = false; open(); crC.forceActiveFocus() }
+        function ok() { if (crC.text && crN1.text.length >= 4 && crN1.text === crN2.text) { crErro.text = ""; crOcupado.visible = true; ajustes.cadeadoRecuperar(crC.text, crN1.text) } }
+        anchors.centerIn: parent
+        modal: true
+        title: "Esqueci a senha do Cofre"
+        footer: DialogButtonBox {
+            background: Item {}
+            Button { text: "Cancelar"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button { text: "Escolher senha nova"; enabled: !crOcupado.visible && crC.text && crN1.text.length >= 4 && crN1.text === crN2.text
+                     onClicked: dlgCofreRecuperar.ok() }
+        }
+        ColumnLayout {
+            TextField { id: crC; placeholderText: "Código de recuperação (ex.: ABCDE-FGHJK-…)"; Layout.preferredWidth: 380; font.family: "monospace" }
+            TextField { id: crN1; echoMode: TextInput.Password; placeholderText: "Senha nova"; Layout.preferredWidth: 380 }
+            TextField { id: crN2; echoMode: TextInput.Password; placeholderText: "Repita a senha nova"; Layout.preferredWidth: 380; onAccepted: dlgCofreRecuperar.ok() }
+            Text { visible: crN2.text.length > 0 && crN1.text !== crN2.text; text: "As senhas novas não são iguais."; color: Tema.c("#ff7a9a") }
+            Text { id: crErro; visible: text !== ""; color: Tema.c("#ff7a9a") }
+            Text { id: crOcupado; visible: false; text: "A verificar…"; color: janela.suave }
+            Text { Layout.preferredWidth: 380; wrapMode: Text.WordWrap; color: janela.suave; font.pixelSize: 12
+                   text: "Tudo continua no Cofre e passa a abrir com a senha nova. Os ficheiros trancados com uma senha própria continuam com essa senha." }
+        }
+    }
+    Dialog {
+        focus: true
         id: dlgSenhaConta
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false; enabled: dlgSenhaConta.opened && (s1.text.length >= 8 && s1.text === s2.text); onActivated: dlgSenhaConta.accept() }
         property string conta: ""
         property bool propria: true
         function abrir(c, p) { conta = c; propria = p; s1.text = ""; s2.text = ""; open(); s1.forceActiveFocus() }
@@ -2402,7 +2724,9 @@ ApplicationWindow {
         }
     }
     Dialog {
+        focus: true
         id: dlgNovaConta
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false; enabled: dlgNovaConta.opened && (ncUser.text !== "" && ncS1.text.length >= 8 && ncS1.text === ncS2.text); onActivated: dlgNovaConta.accept() }
         anchors.centerIn: parent
         modal: true
         title: "Nova conta"
@@ -2419,6 +2743,7 @@ ApplicationWindow {
         }
     }
     Dialog {
+        focus: true
         id: dlgApagarConta
         property var conta: ({})
         anchors.centerIn: parent

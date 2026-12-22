@@ -73,6 +73,10 @@ if command -v dbus-update-activation-environment >/dev/null; then
 fi
 # o qt6ct escreve cada paleta que lhe pedem (~200 linhas por arranque): fica calado, para os erros se verem
 export QT_LOGGING_RULES="${QT_LOGGING_RULES:+$QT_LOGGING_RULES;}qt6ct.debug=false"
+# 16/12: vídeo pela placa nas Intel antigas (o i965 em vez do iHD) — ver ~/.config/carinaeos/va-driver
+[ -s "$HOME/.config/carinaeos/va-driver" ] && [ -z "${LIBVA_DRIVER_NAME:-}" ] && \
+    export LIBVA_DRIVER_NAME="$(head -c 20 "$HOME/.config/carinaeos/va-driver" | tr -cd 'a-zA-Z0-9_')" && \
+    dbus-update-activation-environment --systemd LIBVA_DRIVER_NAME 2>/dev/null
 # também para o que o D-Bus/systemd arranca sozinho
 dbus-update-activation-environment --systemd QT_LOGGING_RULES 2>/dev/null
 

@@ -1,4 +1,4 @@
-# pacotes guardados na ISO para o instalador (Calamares) usar sem internet
+# pacotes guardados na ISO para o instalador do CarinaeOS usar sem internet (o GRUB UEFI; o BIOS está em instalador-bios.list.binary)
 grub-efi
 grub-efi-amd64
 grub-efi-amd64-bin

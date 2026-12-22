@@ -26,6 +26,32 @@ ApplicationWindow {
     font.family: "Inter"
     font.pixelSize: 14
 
+    // a barra de progresso do CarinaeOS: com valor (0 a 1) ou, com valor < 0, uma faixa que corre (a trabalhar)
+    component Barra: Rectangle {
+        id: br
+        property real valor: -1
+        implicitHeight: 8
+        radius: 4
+        color: c.linha
+        clip: true
+        Rectangle {
+            visible: br.valor >= 0
+            height: parent.height; radius: 4; color: c.roxo
+            width: parent.width * Math.max(0, Math.min(1, br.valor))
+            Behavior on width { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+        }
+        Rectangle {
+            id: faixa
+            visible: br.valor < 0
+            height: parent.height; radius: 4; color: c.roxo
+            width: parent.width * 0.3
+            NumberAnimation on x {
+                running: faixa.visible; loops: Animation.Infinite
+                from: -faixa.width; to: br.width; duration: 1300; easing.type: Easing.InOutQuad
+            }
+        }
+    }
+
     component Botao: Rectangle {
         id: b
         property string texto
@@ -126,7 +152,8 @@ ApplicationWindow {
                 onAccepted: if (text.length) restaurar.confirmarSenha(text)
                 background: Rectangle { radius: 8; color: c.cartao; border.width: campoSenha.activeFocus ? 2 : 1; border.color: campoSenha.activeFocus ? c.roxo : c.linha }
             }
-            Text { text: restaurar.passo; color: c.texto2; visible: restaurar.passo.indexOf("senha") >= 0 && restaurar.erro === "" }
+            Barra { Layout.fillWidth: true; valor: -1; visible: restaurar.ocupado && restaurar.erro === "" }
+            Text { text: restaurar.passo; color: c.texto2; visible: restaurar.ocupado && restaurar.passo.indexOf("senha") >= 0 && restaurar.erro === "" }
             Item { Layout.fillHeight: true }
         }
 
@@ -183,13 +210,23 @@ ApplicationWindow {
             Layout.fillWidth: true; Layout.fillHeight: true
             spacing: 16
             Item { Layout.fillHeight: true }
-            BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: restaurar.estado === "aplicar"; visible: running }
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                visible: restaurar.estado === "aplicar" && restaurar.progresso >= 0
+                text: Math.round(restaurar.progresso * 100) + " %"
+                font.pixelSize: 34; font.weight: Font.Light; color: c.texto
+            }
+            Barra {
+                Layout.fillWidth: true; Layout.leftMargin: 40; Layout.rightMargin: 40
+                visible: restaurar.estado === "aplicar"
+                valor: restaurar.progresso
+            }
             Text {
                 Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                 font.pixelSize: restaurar.estado === "feito" ? 18 : 15; color: c.texto
                 text: restaurar.estado === "feito"
                       ? "O sistema foi restaurado.\nTire a pen da ISO e reinicie o computador: ele volta a arrancar tal como estava na cópia."
-                      : restaurar.passo
+                      : restaurar.passo.replace(/ \d+% /, " ")
             }
             Item { Layout.fillHeight: true }
         }
@@ -202,7 +239,7 @@ ApplicationWindow {
             Botao { texto: "Procurar outra vez"; visible: restaurar.estado === "escolher"; onClicado: restaurar.procurar() }
             Botao { texto: "Escolher o ficheiro…"; visible: restaurar.estado === "escolher"; onClicado: restaurar.escolherFicheiro() }
             Item { Layout.fillWidth: true }
-            Botao { texto: "Continuar"; destaque: true; visible: restaurar.estado === "senha"; ativo: campoSenha.text.length > 0
+            Botao { texto: "Continuar"; destaque: true; visible: restaurar.estado === "senha"; ativo: campoSenha.text.length > 0 && !restaurar.ocupado
                     onClicado: restaurar.confirmarSenha(campoSenha.text) }
             Botao { texto: "Apagar o disco e restaurar"; destaque: true; perigo: true; visible: restaurar.estado === "disco"
                     ativo: escolhaDisco.disco !== "" && escolhaDisco.percebi

@@ -42,26 +42,26 @@ SECCOES = [
     ('wifi', 'Wi-Fi', 'network-wireless', None, 'internet rede sem fio senha esquecer oculta'),
     ('rede', 'Rede', 'network-wired', None, 'cabo ethernet vpn ip fixo dns gateway mac anuncios pihole bloquear escudo'),
     ('bluetooth', 'Bluetooth', 'preferences-system-bluetooth', None, 'fones fones de ouvido mouse'),
-    ('ecras', 'Telas', 'video-display', 'kcm_kscreen', 'monitor resolucao escala brilho luz noturna tela'),
+    ('ecras', 'Telas', 'video-display', None, 'monitor resolucao escala brilho luz noturna tela'),
     ('som', 'Som', 'audio-volume-high', None, 'volume alto-falantes colunas microfone audio hdmi fones misturador'),
     ('energia', 'Energia', 'battery-good', None, 'bateria suspender desempenho poupanca ecra tela desligar botao'),
     ('aparencia', 'Aparência', 'preferences-desktop-theme', None, 'tema claro escuro fundo papel de parede cores canto ativo mesa'),
-    ('dock', 'Dock', 'preferences-desktop-icons', None, 'barra icones tamanho separador esconder posicao lupa roda volume clique meio'),
-    ('janelas', 'Janelas em zonas e Alt+Tab', 'view-grid', None, 'alt tab alternar animacoes abrir fechar minimizar sombra transparencia vidro fosco desfoque gelatina foco botoes velocidade efeitos supernova'),
+    ('dock', 'Dock', 'preferences-desktop-icons', None, 'barra icones tamanho separador esconder mostrar lancador lupa roda volume clique meio'),
+    ('janelas', 'Janelas em zonas e Alt+Tab', 'view-grid', None, 'alt tab alternar animacoes abrir fechar minimizar sombra transparencia foco estelar botoes velocidade efeitos zonas encaixar'),
     ('notificacoes', 'Notificações', 'preferences-desktop-notification', None, 'avisos nao incomodar'),
     ('pesquisa', 'Pesquisa', 'search', None, 'indexacao arquivos procurar indice plocate'),
     ('aplicativos', 'Aplicativos', 'preferences-desktop-default-applications', None, 'instalados desinstalar remover tamanho padrao navegador email abrir com'),
     ('firewall', 'Firewall', 'security-high', None, 'rede proteger portas bloquear entrada'),
     ('cadeado', 'Cadeado', 'object-locked', None, 'senha pastas arquivos aplicativos cofre cifrar trancar'),
-    ('privacidade', 'Privacidade e segurança', 'preferences-system-privacy', None, 'convidado bloqueio tela senha firewall cadeado cofre sem rastro modo escuro forcado'),
+    ('privacidade', 'Privacidade e segurança', 'preferences-system-privacy', None, 'convidado sem rastro modo escuro forcado recentes lancador'),
     ('partilha', 'Compartilhamento', 'network-server', None, 'pastas samba rede smb windows'),
     ('ssh', 'Acesso remoto (SSH)', 'network-server', None, 'ssh sftp terminal entrar de outro computador'),
     ('teclado', 'Teclado', 'preferences-desktop-keyboard', None, 'atalhos idioma layout numlock historico ctrl+c copiar colar area de transferencia'),
-    ('rato', 'Mouse e touchpad', 'input-mouse', None, 'touchpad cursor velocidade agitar achar claro escuro'),
+    ('rato', 'Mouse e touchpad', 'input-mouse', None, 'touchpad cursor cursores modelo velocidade agitar achar claro escuro lotus aurora contraste'),
     ('impressoras', 'Impressoras', 'printer', None, 'imprimir scanner'),
     ('calendarios', 'Calendários', 'view-calendar', None, 'google icloud outlook ical agenda relogio'),
     ('clipboard', 'Histórico do Ctrl+C', 'edit-paste', None, 'copiar colar area de transferencia meta+v'),
-    ('contas', 'Contas online', 'preferences-online-accounts', 'kcm_kaccounts', 'google nextcloud calendario icloud outlook ical agenda'),
+    ('contas', 'Contas online', 'preferences-online-accounts', None, 'google nextcloud calendario icloud outlook ical agenda'),
     ('utilizadores', 'Usuários', 'system-users', None, 'conta senha foto'),
     ('entrada', 'Tela de entrada', 'preferences-desktop-user', None, 'login foto fundo sddm'),
     ('regiao', 'Região e idioma', 'preferences-desktop-locale', None, 'lingua formato data moeda'),
@@ -72,14 +72,91 @@ SECCOES = [
     ('jogos', 'Jogos', 'applications-games', None, 'steam proton gamemode mangohud heroic epic gog'),
     ('windows', 'Vindo do Windows', 'windows', None, 'migrar copiar arquivos programas equivalentes atalhos'),
     ('sistema', 'Sistema', 'carinaeos', None, 'sobre computador atualizacoes memoria processador nome'),
-    # aplicativos do CarinaeOS: na lista, um clique abre-os
-    ('app:orbita', 'Órbita (loja)', 'carinaeos-orbita', None, 'loja instalar aplicativos', 'carinaeos-orbita'),
+    # o único app com lugar nas Configurações (os outros estão no lançador)
     ('app:atualizacoes', 'Atualizações', 'system-software-update', None, 'atualizar ponto de restauro voltar atras', 'carinaeos-atualizacoes'),
-    ('app:casa', 'Carinae Casa', 'carinaeos-casa', None, 'home assistant casa luzes', 'carinaeos-casa'),
-    ('app:etiquetas', 'Etiquetas', 'tag', None, 'arquivos cores organizar', 'xdg-open "$HOME/Etiquetas"'),
-    ('app:boasvindas', 'Boas-vindas', 'carinaeos', None, 'passeio tour comecar', 'carinaeos-boasvindas'),
-    ('app:manual', 'Manual do CarinaeOS', 'help-contents', None, 'ajuda rede discos programas terminal', 'carinaeos-manual'),
 ]
+
+
+# a lista do lado, por grupos (um espaço entre eles) e a frase de cada página (no cartão de cima)
+GRUPOS = [['wifi', 'rede', 'bluetooth'],
+          ['ecras', 'som', 'energia'],
+          ['aparencia', 'dock', 'janelas', 'notificacoes'],
+          ['cadeado', 'privacidade', 'firewall'],
+          ['teclado', 'rato', 'impressoras', 'celular', 'drivers'],
+          ['utilizadores', 'entrada', 'contas', 'calendarios', 'clipboard'],
+          ['pesquisa', 'aplicativos', 'partilha', 'ssh', 'jogos', 'windows'],
+          ['regiao', 'datahora', 'acessibilidade', 'sistema']]
+DESCRICOES = {
+    'wifi': 'Redes sem fios: ligar, esquecer, redes ocultas.',
+    'rede': 'Cabo, VPN, DNS e o Escudo que bloqueia anúncios.',
+    'bluetooth': 'Fones, ratos, teclados e telemóveis sem fios.',
+    'ecras': 'Resolução, escala, luz noturna e vários monitores.',
+    'som': 'Saídas, entradas, volume de cada aplicativo.',
+    'energia': 'Suspender, desligar o ecrã, desempenho e poupança.',
+    'aparencia': 'Claro ou escuro, papel de parede, cores e cantos.',
+    'dock': 'Modelo, tamanho, lupa, lançador e quando aparece.',
+    'janelas': 'Zonas para arrumar janelas, Alt+Tab e animações.',
+    'notificacoes': 'Avisos dos aplicativos e o «Não incomodar».',
+    'pesquisa': 'O que se procura e onde, no lançador e no Documentos.',
+    'aplicativos': 'Instalados, tamanho, e com que app abre cada ficheiro.',
+    'firewall': 'Quem pode entrar no computador pela rede.',
+    'cadeado': 'Pastas, ficheiros e apps com senha; o Cofre.',
+    'privacidade': 'Recentes no lançador, sessão sem rastro e modo escuro.',
+    'partilha': 'Pastas deste computador para a rede de casa.',
+    'ssh': 'Entrar neste computador a partir de outro.',
+    'teclado': 'Idioma, atalhos, Num Lock e o histórico do Ctrl+C.',
+    'rato': 'Velocidade, gestos, o cursor e os seus modelos.',
+    'impressoras': 'Impressoras e scanners da casa.',
+    'calendarios': 'Google, iCloud ou Outlook no calendário da barra.',
+    'clipboard': 'O que copiou: guardar, procurar, colar outra vez.',
+    'contas': 'Contas online ligadas ao sistema.',
+    'utilizadores': 'Contas deste computador, senhas e fotos.',
+    'entrada': 'O ecrã onde se escolhe a conta e se escreve a senha.',
+    'regiao': 'Língua, formatos de data, números e moeda.',
+    'datahora': 'Relógio, fuso horário e acerto automático.',
+    'acessibilidade': 'Texto maior e menos animações.',
+    'celular': 'O telemóvel ligado ao computador (KDE Connect).',
+    'drivers': 'Placa de vídeo, Wi-Fi e outras peças.',
+    'jogos': 'Steam, Proton e o que ajuda os jogos a correr.',
+    'windows': 'Trazer ficheiros e hábitos do Windows.',
+    'sistema': 'Este computador: nome, processador, memória e disco.',
+}
+
+
+def _grupo(sid):
+    for i, g in enumerate(GRUPOS):
+        if sid in g:
+            return i
+    return len(GRUPOS) + (1 if sid.startswith('app:') else 0)
+
+
+def _papel_atual():
+    try:
+        with open(SHELL_JSON, encoding='utf-8') as f:
+            p = json.load(f).get('papel', '')
+    except Exception:
+        p = ''
+    if not p:
+        try:
+            with open(os.path.join(HOME, '.config/carinaeos/papeis.json'), encoding='utf-8') as f:
+                l = json.load(f)
+            p = l[0] if l else ''
+        except Exception:
+            p = ''
+    return p if p and os.path.isfile(p) else ''
+
+
+def _perfil():
+    import pwd
+    import socket
+    try:
+        u = pwd.getpwuid(os.getuid())
+        nome = (u.pw_gecos or '').split(',')[0] or u.pw_name
+    except Exception:
+        nome = os.environ.get('USER', '')
+    foto = next((x for x in (os.path.join(HOME, '.face'), '/var/lib/AccountsService/icons/' + os.environ.get('USER', ''))
+                 if os.path.isfile(x)), '')
+    return dict(nome=nome, sub='CarinaeOS · ' + socket.gethostname(), foto=foto)
 
 
 def cmd(args, timeout=8):
@@ -90,10 +167,19 @@ def cmd(args, timeout=8):
         return ''
 
 
+def sessao_wayland():
+    """A sessão Wayland do CarinaeOS (Gravidade-wl). Atenção: lá também há DISPLAY (o Xwayland, para as apps X11),
+    por isso «tem WAYLAND_DISPLAY e não tem DISPLAY» não serve para a reconhecer."""
+    t = os.environ.get('XDG_SESSION_TYPE', '')
+    if t:
+        return t == 'wayland'
+    return bool(os.environ.get('WAYLAND_DISPLAY'))
+
+
 def ecras_ligados():
-    """Os ecrãs ligados ("Output: HDMI-1 1920x1080+0+0"), sem precisar do KDE (kscreen-doctor)."""
+    """Os ecrãs ligados ("Output: HDMI-1 1920x1080+0+0")."""
     r = []
-    if bool(os.environ.get('WAYLAND_DISPLAY')) and not os.environ.get('DISPLAY'):
+    if sessao_wayland():
         # sessão Wayland: os monitores vêm da Gravidade-wl
         try:
             for s in json.loads(cmd(['carinae-monitores-wl', '--listar']) or '[]'):
@@ -106,8 +192,6 @@ def ecras_ligados():
         if m:
             r.append('Output: %d %s  ·  %s%s' % (len(r) + 1, m.group(1), (m.group(3) or 'desligado').split('+')[0],
                                                 '  ·  principal' if m.group(2) else ''))
-    if not r:   # sem X11 (ex.: Wayland): tentar o kscreen-doctor, se existir
-        r = [l.strip() for l in cmd(['sh', '-c', "kscreen-doctor -o 2>/dev/null | sed 's/\\x1b\\[[0-9;]*m//g' | grep -E '^Output:'"]).splitlines()]
     return r
 
 
@@ -225,11 +309,7 @@ def sobre():
         deb = open('/etc/debian_version').read().strip()
     except OSError:
         deb = ''
-    pl = cmd(['plasmashell', '--version']).replace('plasmashell', '').strip()
-    if os.environ.get('XDG_CURRENT_DESKTOP', '').startswith('CarinaeOS'):
-        info['base'] = 'Debian %s · CarinaeOS (Gravidade + Aurora)' % (deb or '13')
-    else:
-        info['base'] = 'Debian %s · KDE Plasma %s' % (deb or '13', pl or '6')
+    info['base'] = 'Debian %s · CarinaeOS (Gravidade + Aurora)' % (deb or '13')
     info['nucleo'] = os.uname().release
     return info
 
@@ -253,8 +333,13 @@ class Config(QObject):
         self._mods = SN.lista() if SN else []
         self._modOcupado = False
 
-    seccoes = Property('QVariantList', lambda s: [dict(id=x[0], nome=x[1], icone=x[2], completo=bool(x[3]), palavras=x[4],
-                                                       cmd=x[5] if len(x) > 5 else '') for x in SECCOES], constant=True)
+    seccoes = Property('QVariantList', lambda s: sorted(
+        [dict(id=x[0], nome=x[1], icone=x[2], completo=bool(x[3]), palavras=x[4], cmd=x[5] if len(x) > 5 else '',
+              grupo=_grupo(x[0]), desc=DESCRICOES.get(x[0], ''),
+              ordem=(GRUPOS[_grupo(x[0])].index(x[0]) if _grupo(x[0]) < len(GRUPOS) else i))
+         for i, x in enumerate(SECCOES)], key=lambda d: (d['grupo'], d['ordem'])), constant=True)
+    perfil = Property('QVariantMap', lambda s: _perfil(), constant=True)
+    papel = Property(str, lambda s: _papel_atual(), notify=mudou)
     inicio = Property(str, lambda s: s._inicio, constant=True)
     redes = Property('QVariantList', lambda s: s._redes, notify=mudou)
     mensagem = Property(str, lambda s: s._msg, notify=mudou)
@@ -331,41 +416,16 @@ class Config(QObject):
                 e['servidores'] = servidores()
             elif pagina == 'som':
                 e.update(rede_som.som_estado())
-            elif pagina == '_antigo_wifi':
-                e['wifi'] = cmd(['nmcli', 'radio', 'wifi']) == 'enabled'
-                linhas = cmd(['nmcli', '-t', '-f', 'IN-USE,SSID,SIGNAL,SECURITY', 'dev', 'wifi', 'list'], 15).splitlines()
-                redes, vistos = [], set()
-                for l in linhas:
-                    p = re.split(r'(?<!\\):', l)
-                    if len(p) < 4 or not p[1] or p[1] in vistos:
-                        continue
-                    vistos.add(p[1])
-                    redes.append(dict(ssid=p[1].replace('\\:', ':'), ligada=p[0] == '*', sinal=int(p[2] or 0),
-                                      segura=bool(p[3] and p[3] != '--')))
-                e['redes'] = redes
-                e['ligacoes'] = [dict(nome=x.split(':')[0], tipo=x.split(':')[1], disp=x.split(':')[2])
-                                 for x in cmd(['nmcli', '-t', '-f', 'NAME,TYPE,DEVICE', 'con', 'show', '--active']).splitlines()
-                                 if x.count(':') >= 2]
-                e['ip'] = cmd(['hostname', '-I']).split()[:2]
-                e['servidores'] = servidores()
             elif pagina == 'bluetooth':
                 e.update(sp.bt_estado())
             elif pagina == 'teclado':
                 e.update(sp.teclado_estado())
             elif pagina == 'rato':
                 e.update(sp.rato_estado())
+                e.update(op.cursor_estado())
             elif pagina == 'impressoras':
                 e.update(sp.impressoras_estado())
                 e['descobertas'] = self._impressoras_vistas
-            elif pagina == '_antigo_bluetooth':
-                e['bluetooth'] = 'Powered: yes' in cmd(['bluetoothctl', 'show'])
-                e['aparelhos'] = [l.split(' ', 2)[2] for l in cmd(['bluetoothctl', 'devices', 'Paired']).splitlines()
-                                  if l.count(' ') >= 2]
-            elif pagina == '_antigo_som':
-                m = re.search(r'([\d.]+)', cmd(['wpctl', 'get-volume', '@DEFAULT_AUDIO_SINK@']))
-                e['volume'] = min(1.0, float(m.group(1))) if m else 0.5
-                m = re.search(r'([\d.]+)', cmd(['wpctl', 'get-volume', '@DEFAULT_AUDIO_SOURCE@']))
-                e['microfone'] = min(1.0, float(m.group(1))) if m else 0.5
             elif pagina == 'ecras':
                 if shutil.which('brightnessctl'):
                     a, mx = cmd(['brightnessctl', 'g']), cmd(['brightnessctl', 'm'])
@@ -387,20 +447,6 @@ class Config(QObject):
                 e['bateria'] = int(bat) if bat.isdigit() else -1
             elif pagina == 'aparencia':
                 e.update(op.aparencia_estado())
-            elif pagina == '_antigo_aparencia':
-                e['claro'] = 'Light' in cmd(['kreadconfig6', '--group', 'General', '--key', 'ColorScheme'])
-                fundos = []
-                base = '/usr/share/wallpapers'
-                for d in sorted(os.listdir(base)) if os.path.isdir(base) else []:
-                    if not d.startswith('CarinaeOS-'):      # só os quatro do CarinaeOS
-                        continue
-                    sc = os.path.join(base, d, 'contents/screenshot.jpg')
-                    img = os.path.join(base, d, 'contents/images')
-                    if os.path.exists(sc) and os.path.isdir(img):
-                        fundos.append(dict(id=d, miniatura='file://' + sc, caminho=os.path.join(base, d)))
-                ordem = ['CarinaeOS-Fusao', 'CarinaeOS-Seda', 'CarinaeOS-Orbe', 'CarinaeOS-Crista', 'CarinaeOS-Aurora']
-                fundos.sort(key=lambda x: (ordem.index(x['id']) if x['id'] in ordem else 9, x['id']))
-                e['fundos'] = fundos
             elif pagina == 'pesquisa':
                 e.update(op.pesquisa_estado())
             elif pagina == 'notificacoes':
@@ -409,13 +455,6 @@ class Config(QObject):
                 e.update(op.regiao_estado())
             elif pagina == 'acessibilidade':
                 e.update(op.acess_estado())
-            elif pagina == '_antigo_pesquisa':
-                try:
-                    with open(os.path.join(HOME, '.config/baloofilerc')) as f:
-                        e['indexacao'] = 'Indexing-Enabled=false' not in f.read()
-                except OSError:
-                    e['indexacao'] = True
-                e['indexados'] = cmd(['sh', '-c', "balooctl6 status 2>/dev/null | grep -iE 'total|arquivos|files' | head -2"])
             elif pagina in ('partilha', 'ssh'):
                 e['sambaInstalado'] = os.path.exists('/usr/sbin/smbd')
                 e['samba'] = e['sambaInstalado'] and cmd(['systemctl', 'is-active', 'smbd']) == 'active'
@@ -442,37 +481,7 @@ class Config(QObject):
                     lj = {}
                 e['lancEstilo'] = 'ecra' if lj.get('estilo') == 'ecra' else 'faixa'
                 e['lancBorda'] = bool(lj.get('borda'))
-                rc = os.path.join(HOME, '.config/plasma-org.kde.plasma.desktop-appletsrc')
-                d = dict(iconSize=56, zoom=1.6, separatorWidth=1, separatorColor='#ffffff', posicao='bottom', esconder=False)
-                try:
-                    txt = open(rc, encoding='utf-8').read()
-                    blocos = re.split(r'\n(?=\[)', txt)
-                    cont = None
-                    for i, b in enumerate(blocos):
-                        if 'plugin=org.carinaeos.dock' in b:
-                            m = re.match(r'\[Containments\]\[(\d+)\]\[Applets\]\[(\d+)\]', b)
-                            if m:
-                                cont, app = m.groups()
-                    for b in blocos:
-                        if cont and b.startswith('[Containments][%s][Applets][%s][Configuration][General]' % (cont, app)):
-                            for l in b.splitlines()[1:]:
-                                if '=' in l:
-                                    k, v = l.split('=', 1)
-                                    if k in ('iconSize', 'separatorWidth'):
-                                        d[k] = int(v)
-                                    elif k == 'zoom':
-                                        d[k] = float(v)
-                                    elif k == 'separatorColor':
-                                        d[k] = v
-                        if cont and b.startswith('[Containments][%s]\n' % cont):
-                            m = re.search(r'^location=(\d+)', b, re.M)
-                            if m:
-                                d['posicao'] = {'3': 'top', '4': 'bottom', '5': 'left', '6': 'right'}.get(m.group(1), 'bottom')
-                    pv = open(os.path.join(HOME, '.config/plasmashellrc'), encoding='utf-8').read()
-                    m = re.search(r'\[PlasmaViews\]\[Panel %s\][^\[]*?panelVisibility=(\d)' % cont, pv)
-                    d['esconder'] = bool(m and m.group(1) == '1')
-                except Exception:
-                    pass
+                d = dict(iconSize=56, zoom=1.6, separatorWidth=1, separatorColor='#ffffff')
                 # modelo e efeito da Dock: ~/.config/carinaeos-dock.json (o mesmo que o Supernova usa)
                 try:
                     j = json.load(open(DOCK_JSON, encoding='utf-8'))
@@ -484,6 +493,11 @@ class Config(QObject):
                 d['vidro'] = j.get('vidro') is True
                 d['animacao'] = j.get('animacao') if j.get('animacao') in ('', 'luz', 'orbita', 'onda', 'inclinar', 'nenhuma') else ''
                 d['carinae'] = os.environ.get('XDG_CURRENT_DESKTOP', '').startswith('CarinaeOS')
+                d['visibilidade'] = j.get('visibilidade') if j.get('visibilidade') in ('sempre', 'esconder', 'nao') else 'sempre'
+                if d['carinae']:        # na Dock do CarinaeOS o tamanho e os separadores vêm do carinaeos-dock.json
+                    for k in ('iconSize', 'separatorWidth', 'separatorColor'):
+                        if k in j:
+                            d[k] = j[k]
                 # a barra de cima da Aurora (carinaeos-shell.json: "barraCima": false esconde-a)
                 try:
                     sj = SHELL_JSON[:-len('.json')] + '-wl.json'
@@ -507,26 +521,18 @@ class Config(QObject):
             elif pagina == 'datahora':
                 e.update(sp.datahora_estado())
                 e['agora'] = cmd(['date', '+%A, %d de %B de %Y · %H:%M'])
-            elif pagina == '_antigo_datahora':
-                e['auto'] = 'NTP=yes' in cmd(['timedatectl', 'show', '-p', 'NTP'])
-                e['fuso'] = cmd(['timedatectl', 'show', '-p', 'Timezone', '--value'])
-                e['agora'] = cmd(['date', '+%A, %d de %B de %Y · %H:%M'])
             elif pagina == 'contas':
                 try:
                     e['google'] = json.loads(cmd(['carinaeos-contas', 'listar']) or '{}')
                 except Exception:
                     e['google'] = {}
+            elif pagina == 'cadeado':
+                e.update(op.cadeado_estado())
             elif pagina == 'utilizadores':
                 e.update(sp.utilizadores_estado())
                 me = next((c for c in e['contas'] if c['eu']), {})
                 e['nome'] = me.get('nome', e['usuario'])
                 e['foto'] = me.get('foto', '')
-            elif pagina == '_antigo_utilizadores':
-                e['usuario'] = os.environ.get('USER') or os.path.basename(HOME)
-                nome = cmd(['getent', 'passwd', e['usuario']]).split(':')
-                e['nome'] = (nome[4].split(',')[0] if len(nome) > 4 else '') or e['usuario']
-                foto = os.path.join(HOME, '.face.icon')
-                e['foto'] = 'file://' + foto if os.path.exists(foto) else ''
             elif pagina == 'sistema':
                 e.update(sobre())
             elif pagina == 'aplicativos':
@@ -622,46 +628,21 @@ class Config(QObject):
     # ---- acoes ------------------------------------------------------------------------------------
     @Slot(str)
     def completo(self, ident):
-        for s in SECCOES:
-            if s[0] == ident and s[0] == 'ecras' and shutil.which('carinae-telas'):
-                bg(['carinae-telas'])
-            elif s[0] == ident and s[3]:
-                bg(['kcmshell6', s[3]])
+        """Telas › «Resolução, escala e posição…»: a janela das Telas da sessão em que se está."""
+        if ident == 'ecras':
+            bg(['carinae-telas-wl' if sessao_wayland() and shutil.which('carinae-telas-wl') else 'carinae-telas'])
 
     @Slot(bool)
     def definirWifi(self, ligar):
         bg(['nmcli', 'radio', 'wifi', 'on' if ligar else 'off'])
-
-    @Slot(str, str)
-    def ligarWifi(self, ssid, senha):
-        args = ['nmcli', 'dev', 'wifi', 'connect', ssid] + (['password', senha] if senha else [])
-        self._aviso('Ligando a %s…' % ssid)
-
-        def depois(r):
-            ok = not isinstance(r, Exception) and r.returncode == 0
-            self._aviso(('Ligado a %s ✓' % ssid) if ok else 'Não foi possível ligar: confirme a senha.')
-            self.ler('wifi')
-        self._fundo(lambda: subprocess.run(args, capture_output=True, text=True, timeout=60), depois)
 
     @Slot(bool)
     def definirBluetooth(self, ligar):
         bg(['bluetoothctl', 'power', 'on' if ligar else 'off'])
 
     @Slot(float)
-    def definirVolume(self, v):
-        bg(['wpctl', 'set-volume', '-l', '1.0', '@DEFAULT_AUDIO_SINK@', '%.2f' % v])
-
-    @Slot(float)
-    def definirMicrofone(self, v):
-        bg(['wpctl', 'set-volume', '-l', '1.0', '@DEFAULT_AUDIO_SOURCE@', '%.2f' % v])
-
-    @Slot(float)
     def definirBrilho(self, v):
         bg(['brightnessctl', '-q', 's', '%d%%' % max(1, round(v * 100))])
-
-    @Slot(bool)
-    def luzNoturna(self, ligar):
-        self._fundo(lambda: op.luz_noturna(ligar), self._feito(self._pagina_atual, 'Luz noturna %s' % ('ligada' if ligar else 'desligada')))
 
     @Slot(str)
     def definirPerfil(self, p):
@@ -709,22 +690,6 @@ class Config(QObject):
 
     # ---- pastas partilhadas na rede (como "Outros locais" do Fedora) ----------------------------------
     @Slot(str)
-    def ligarServidor(self, texto):
-        url = normalizar_endereco(texto)
-        if not url:
-            return
-        lista = [x for x in servidores() if x.get('url') != url]
-        nome = re.sub(r'^[a-z]+://', '', url).rstrip('/')
-        lista.insert(0, dict(url=url, nome=nome))
-        os.makedirs(os.path.dirname(SERVIDORES), exist_ok=True)
-        with open(SERVIDORES, 'w') as f:
-            json.dump(lista[:12], f)
-        adicionar_local(url, nome.split('/')[-1] or nome)
-        bg(['dolphin', '--new-window', url])
-        self._aviso('Ligando a %s… (se pedir, escreva o usuário e a senha do servidor)' % nome)
-        self.ler('rede')
-
-    @Slot(str)
     def esquecerServidor(self, url):
         lista = [x for x in servidores() if x.get('url') != url]
         with open(SERVIDORES, 'w') as f:
@@ -751,10 +716,6 @@ class Config(QObject):
             self.ler('partilha')
         self._fundo(lambda: subprocess.run(['pkexec', '/usr/lib/carinaeos/partilha', 'ligar' if ligar else 'desligar', u],
                                            capture_output=True, timeout=900), depois)
-
-    @Slot()
-    def ativarPartilha(self):
-        self.definirPartilha(True)
 
     @Slot(str, str)
     def partilharPasta(self, caminho, modo):
@@ -805,7 +766,6 @@ class Config(QObject):
         subprocess.run(['net', 'usershare', 'delete', nome], capture_output=True)
         self.ler('partilha')
 
-    pastaEscolhida = Signal(str, bool)
 
     @Slot(str)
     def escolherPastaPartilhar(self, modo):
@@ -947,47 +907,23 @@ class Config(QObject):
                 os.replace(tmp, p)
             self._aviso('Barra de cima %s ✓' % ('ligada' if valor else 'desligada'))
             return
-        if os.environ.get('XDG_CURRENT_DESKTOP', '').startswith('CarinaeOS') and chave in ('iconSize', 'separatorWidth', 'separatorColor'):
+        if chave in ('iconSize', 'separatorWidth', 'separatorColor', 'visibilidade'):
             # a Dock do CarinaeOS (Aurora) lê ~/.config/carinaeos-dock.json
             try:
                 j = json.load(open(DOCK_JSON, encoding='utf-8'))
             except (OSError, ValueError):
                 j = {}
+            if chave == 'visibilidade' and valor not in ('sempre', 'esconder', 'nao'):
+                return
             j[chave] = {'iconSize': int, 'separatorWidth': int}.get(chave, str)(valor)
             tmp = DOCK_JSON + '.tmp'
             with open(tmp, 'w', encoding='utf-8') as f:
                 json.dump(j, f)
             os.replace(tmp, DOCK_JSON)
-            self._aviso('Dock atualizada ✓')
+            self._aviso({'sempre': 'A Dock fica sempre à vista ✓', 'esconder': 'A Dock esconde-se e aparece ao levar o rato ao fundo ✓',
+                         'nao': 'Dock desligada ✓ (os apps abrem-se pelo lótus ou pelo lançador)'}.get(valor, 'Dock atualizada ✓')
+                        if chave == 'visibilidade' else 'Dock atualizada ✓')
             return
-        if chave == 'posicao':
-            js = ('var p = panels(); for (var i = 0; i < p.length; i++) { var w = p[i].widgets(); '
-                  'for (var j = 0; j < w.length; j++) if (w[j].type == "org.carinaeos.dock") p[i].location = "%s"; }' % valor)
-        elif chave == 'esconder':
-            js = ('var p = panels(); for (var i = 0; i < p.length; i++) { var w = p[i].widgets(); '
-                  'for (var j = 0; j < w.length; j++) if (w[j].type == "org.carinaeos.dock") p[i].hiding = "%s"; }'
-                  % ('autohide' if valor else 'none'))
-        else:
-            tipo = {'iconSize': int, 'zoom': float, 'separatorWidth': int, 'separatorColor': str}.get(chave, str)
-            v = tipo(valor)
-            js = ('var p = panels(); for (var i = 0; i < p.length; i++) { var w = p[i].widgets(); '
-                  'for (var j = 0; j < w.length; j++) if (w[j].type == "org.carinaeos.dock") { '
-                  'w[j].currentConfigGroup = ["General"]; w[j].writeConfig("%s", %s); } }' % (chave, json.dumps(v)))
-        # depois: o painel-espaçador acompanha a Dock (altura do vidro, mesmo lado; sai se a Dock se esconder)
-        try:
-            js += '\n' + open('/usr/share/carinaeos/dock-espacador.js', encoding='utf-8').read()
-        except OSError:
-            pass
-        bg(['qdbus6', 'org.kde.plasmashell', '/PlasmaShell', 'org.kde.PlasmaShell.evaluateScript', js])
-        if chave == 'esconder' and not valor:
-            # voltar a "sempre visível" = modo 3 (as janelas passam por baixo; o espaçador reserva o vidro):
-            # só se guarda com o Plasma parado, e o script de entrada trata disso
-            bg(['sh', '-c', 'sleep 2; XDG_CURRENT_DESKTOP=KDE carinaeos-ambiente-inicio'])
-        self._aviso('Dock atualizada ✓')
-
-    @Slot(bool)
-    def definirHoraAuto(self, ligar):
-        bg(['timedatectl', 'set-ntp', 'true' if ligar else 'false'])
 
     # ---- aplicativos instalados: desinstalar ----------------------------------------------------------
     @Slot(str)
@@ -1294,6 +1230,35 @@ class Config(QObject):
     def entradaAutomatica(self, ligar):
         self._fundo(lambda: sp.entrada_automatica(ligar), self._feito('utilizadores', 'Feito ✓'))
 
+    # ---- Cadeado: senha do Cofre e dos apps --------------------------------------------------------------
+    cadeadoResposta = Signal(str, str)        # (o que foi: mudar | recuperar | codigo, erro ou o código)
+
+    @Slot(str, str)
+    def cadeadoMudarSenha(self, atual, nova):
+        def depois(r):
+            erro = str(r) if isinstance(r, Exception) else r
+            self._aviso('Senha do Cofre e dos apps mudada ✓' if not erro else 'Não foi possível: %s' % erro)
+            self.cadeadoResposta.emit('mudar', erro)
+            self.ler('cadeado')
+        self._fundo(lambda: op.cadeado_mudar(atual, nova), depois)
+
+    @Slot(str)
+    def cadeadoCriarRecuperacao(self, atual):
+        def depois(r):
+            r = r if isinstance(r, dict) else dict(codigo='', erro=str(r))
+            self.cadeadoResposta.emit('codigo' if r['codigo'] else 'codigo-erro', r['codigo'] or r['erro'])
+            self.ler('cadeado')
+        self._fundo(lambda: op.cadeado_criar_recuperacao(atual), depois)
+
+    @Slot(str, str)
+    def cadeadoRecuperar(self, codigo, nova):
+        def depois(r):
+            erro = str(r) if isinstance(r, Exception) else r
+            self._aviso('Senha nova escolhida ✓ — tudo continua no Cofre' if not erro else 'Não foi possível: %s' % erro)
+            self.cadeadoResposta.emit('recuperar', erro)
+            self.ler('cadeado')
+        self._fundo(lambda: op.cadeado_recuperar(codigo, nova), depois)
+
     # ---- aplicativos padrão -------------------------------------------------------------------------------
     tipoPronto = Signal('QVariantMap')
 
@@ -1336,9 +1301,15 @@ class Config(QObject):
         self._fundo(lambda: op.regiao_instalar(locale), self._feito('regiao', '%s instalado ✓' % locale))
 
     @Slot(str, 'QVariant')
+    def cursorMudar(self, chave, valor):
+        op.cursor_aplicar(**{(chave if chave in ('cor', 'tema') else 'tamanho'): valor})
+        self._aviso('Cursor guardado ✓ — na sessão Wayland muda já; algumas apps abertas só ao reabrir')
+        self.ler('rato')
+
+    @Slot(str, 'QVariant')
     def acessMudar(self, chave, valor):
         op.acess_mudar(chave, valor)
-        self._aviso('Guardado ✓ — o tamanho do texto vale a partir do próximo início de sessão')
+        self._aviso('Guardado ✓ — vale por completo a partir do próximo início de sessão')
         self.ler('acessibilidade')
 
     @Slot(str)

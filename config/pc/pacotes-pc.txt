@@ -49,7 +49,6 @@ bubblewrap
 busybox
 bzip2
 ca-certificates
-calamares
 cifs-utils
 colord
 colord-data
