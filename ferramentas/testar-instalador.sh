@@ -171,7 +171,8 @@ FIM
     L=$(losetup -fP --show $disco); sleep 2
     mkfs.vfat -F 32 -n SYSTEM ${L}p1 >/dev/null
     mkntfs -Q -L Windows ${L}p3 >/dev/null
-    mount ${L}p1 $M && mkdir -p $M/EFI/Microsoft/Boot && head -c 1M /dev/urandom > $M/EFI/Microsoft/Boot/bootmgfw.efi && umount $M
+    mount ${L}p1 $M && mkdir -p $M/EFI/Microsoft/Boot && head -c 1M /dev/urandom > $M/EFI/Microsoft/Boot/bootmgfw.efi \
+        && head -c 32K /dev/urandom > $M/EFI/Microsoft/Boot/BCD && umount $M   # (o os-prober só o reconhece com o BCD)
     mount -t ntfs-3g ${L}p3 $M && mkdir -p $M/Windows/System32 && head -c 300M /dev/urandom > $M/teste.bin \
         && echo "não apagar" > $M/Windows/System32/nota.txt && (cd $M && md5sum teste.bin Windows/System32/nota.txt) > $T/windows.md5 && umount $M
     echo "  Windows falso: $(numfmt --to=iec "$(blockdev --getsize64 ${L}p3)") em NTFS ($(wc -l < $T/windows.md5) ficheiros de controlo)"

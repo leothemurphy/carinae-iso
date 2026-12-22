@@ -128,8 +128,9 @@ echo "== 6) o instalador do CarinaeOS (sem o Calamares) e o GRUB sem internet"
   && echo "  instalador: sim" || { echo "  ERRO: falta o instalador"; erros=1; }
 grep -q 'carinaeos-instalador' "$R/usr/local/share/carinaeos/shell/shell/Fundo.qml" && grep -q 'carinaeos-instalador' "$R/usr/local/share/carinaeos-wl/shell/shell/Fundo.qml" \
   && echo "  o atalho «Instalar o CarinaeOS» abre-o (X11 e Wayland)" || { echo "  ERRO: o atalho não abre o instalador"; erros=1; }
-for b in unsquashfs ntfsresize mkfs.vfat sfdisk; do
-  [ -e "$R/usr/bin/$b" ] || [ -e "$R/usr/sbin/$b" ] || [ -e "$R/sbin/$b" ] || { echo "  ERRO: falta $b (o instalador precisa)"; erros=1; }
+# (os programas que o instalador usa, pelos pacotes: aqui só se abrem algumas pastas da imagem)
+for p in squashfs-tools ntfs-3g dosfstools fdisk e2fsprogs util-linux os-prober; do
+  grep -qxF "$p" "$T/instalados" || { echo "  ERRO: falta o pacote $p (o instalador precisa)"; erros=1; }
 done
 ls "$R/usr/share/applications" "$R/usr/local/share/applications" 2>/dev/null | grep -qi calamares && { echo "  ERRO: ainda há atalhos do Calamares"; erros=1; } || echo "  sem o Calamares"
 # o repositório da ISO (dists/ + pool/): o índice tem de bater com o Release (senão o apt recusa-o) e ter os dois GRUB
