@@ -58,7 +58,7 @@ arrancar() {   # arrancar NOME "parâmetros a mais" ESPERA [clicar]
         # por dentro: o que o atalho fez e se o instalador está a correr
         local marca="FIM-$RANDOM"
         # a série tem a entrada de texto (getty): entra-se como o utilizador da sessão ao vivo (não tem senha)
-        printf 'carinaeos\n' | socat - UNIX-CONNECT:$T/serie >/dev/null 2>&1; sleep 6
+        printf '%s\n' "$(sed -n 's/.*username=\([^ ]*\).*/\1/p' <<<"$ARG")" | socat - UNIX-CONNECT:$T/serie >/dev/null 2>&1; sleep 6
         printf '%s\n' "echo INICIO-DENTRO; cat /home/*/.cache/carinaeos/atalhos.log; ps -eo user,args | grep -iE 'carinaeos-instalador|instalador.py|pkexec' | grep -v grep; journalctl -b --no-pager 2>/dev/null | grep -iE 'instalador|pkexec|polkit' | tail -15; echo $marca" \
             | socat - UNIX-CONNECT:$T/serie >/dev/null 2>&1
         sleep 8

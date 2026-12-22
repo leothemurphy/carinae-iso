@@ -12,6 +12,8 @@ T=$(mktemp -d); C=capturas-instalacao; mkdir -p $C
 xorriso -osirrox on -indev "$ISO" -extract /live/vmlinuz $T/vmlinuz -extract /live/initrd.img $T/initrd.img \
         -extract /isolinux/live.cfg $T/live.cfg >/dev/null 2>&1 || { echo "ERRO: não abri a ISO"; exit 1; }
 ARG=$(grep -m1 -E '^\s*append' $T/live.cfg | sed -E 's/^\s*append\s+//; s#initrd=\S+##')
+UTIL=$(sed -n 's/.*username=\([^ ]*\).*/\1/p' <<<"$ARG"); UTIL=${UTIL:-carinae}   # o utilizador da sessão ao vivo
+echo "utilizador da sessão ao vivo: $UTIL"
 KVM=""; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host"
 echo "aceleração: ${KVM:-nenhuma (muito lento)}"
 CODE=""; VARS=""
@@ -70,16 +72,26 @@ cenario() {   # cenario NOME UEFI PEDIDO_JSON VERIFICAÇÃO_EXTRA
     ligar "$nome-ao-vivo" "$uefi" "$disco" 1
     local serie=$C/$nome-ao-vivo-serie.txt
     if ! esperar "$serie" "login:" 300; then
-        falha "a sessão ao vivo não chegou ao login da consola série"; kill $Q; wait $Q 2>/dev/null; return
+        falha "a sessão ao vivo não chegou ao login da consola série (brilho do ecrã: $(foto "$nome-sem-login"))"
+        tr -d '\r' < "$serie" | tail -n 40 | sed 's/^/  série: /'
+        kill $Q; wait $Q 2>/dev/null; return
     fi
     sleep 20
-    enviar "carinaeos"; sleep 8
+    enviar "$UTIL"; sleep 8
+    enviar "echo CONSOLA-\$((1+1))"
+    if ! esperar "$serie" "CONSOLA-2" 60; then
+        falha "a consola série não respondeu depois de entrar como $UTIL"
+        tr -d '\r' < "$serie" | tail -n 25 | sed 's/^/  série: /'
+        kill $Q; wait $Q 2>/dev/null; return
+    fi
     enviar "[ -d /sys/firmware/efi ] && echo MODO-UEFI || echo MODO-BIOS"
     local inicio=$SECONDS
     # o "$((40+2))" faz com que o marcador só apareça na saída (o eco do que se escreve mostra a conta)
     enviar "echo '$pedido' | sudo /usr/lib/carinaeos/instalador instalar >/tmp/i.txt 2>&1; echo CODIGO=\$?; grep -aE '^@(erro|json|feito)' /tmp/i.txt; sudo tail -n 25 /var/log/carinaeos-instalador.log; echo FIM-INST-\$((40+2))"
     if ! esperar "$serie" "FIM-INST-42" 2400; then
-        falha "a instalação não acabou em 40 minutos"; foto "$nome-preso" >/dev/null; kill $Q; wait $Q 2>/dev/null; return
+        falha "a instalação não acabou em 40 minutos"; foto "$nome-preso" >/dev/null
+        tr -d '\r' < "$serie" | tail -n 30 | sed 's/^/  série: /'
+        kill $Q; wait $Q 2>/dev/null; return
     fi
     echo "  instalação: $(( (SECONDS - inicio) / 60 )) min $(( (SECONDS - inicio) % 60 )) s"
     sed -n '/FIM-INST-\$/,/FIM-INST-42/p' "$serie" | tr -d '\r' | grep -vE '^echo |FIM-INST' | tail -40 | sed 's/^/  saída: /'

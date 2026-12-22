@@ -79,6 +79,17 @@ jobs:
           done
           exit $r
 
+      - name: Guardar as capturas e as consolas dos testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testes-vm
+          path: |
+            capturas-vm/
+            capturas-instalacao/
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Registo da construção (em caso de erro)
         if: failure()
         run: |
