@@ -31,7 +31,7 @@ echo "== 1) ficheiros do PC de referência"
 # org.gnome.Nautilus.desktop: o PC esconde o Nautilus, que a ISO nem tem; o limpar-fantasmas do CarinaeOS tira
 # os atalhos de programas que não existem (como deve ser)
 MUDAM='^(etc/issue|etc/issue\.net|etc/lsb-release|usr/share/images/desktop-base/|usr/share/desktop-base/|usr/local/share/applications/org\.gnome\.Nautilus\.desktop)'
-iguais=0; dif=0; faltam=0; > "$T/dif"
+iguais=0; dif=0; faltam=0; pastas=0; > "$T/dif"
 cd "$A/sistema"
 while IFS= read -r -d '' f; do
   f=${f#./}
@@ -42,11 +42,17 @@ while IFS= read -r -d '' f; do
   elif [ -f "$R/$f" ] && cmp -s "$o" "$R/$f"; then
     iguais=$((iguais+1)); continue
   fi
+  # as pastas do CarinaeOS (o 8000-carinaeos.hook corre "pastas cinza"): nos temas, a pasta é um atalho para
+  # /usr/share/carinaeos/pastas, mesmo que o PC de referência esteja com as azuis
+  if [[ $f =~ ^usr/share/icons/(WhiteSur|WhiteSur-dark|CarinaeOS)/ ]] && [ -L "$R/$f" ] \
+     && [[ $(readlink "$R/$f") == *carinaeos/pastas/* ]] && [ -e "$R/$f" ]; then
+    pastas=$((pastas+1)); continue
+  fi
   if [ -e "$R/$f" ] || [ -L "$R/$f" ]; then dif=$((dif+1)); echo "  DIFERENTE  /$f" >> "$T/dif"
   else faltam=$((faltam+1)); echo "  FALTA      /$f" >> "$T/dif"; fi
 done < <(find . \( -type f -o -type l \) -print0)
 cd - >/dev/null
-echo "  iguais: $iguais   diferentes: $dif   em falta: $faltam"
+echo "  iguais: $iguais   diferentes: $dif   em falta: $faltam   (pastas do CarinaeOS nos temas: $pastas)"
 head -60 "$T/dif"
 [ $((dif + faltam)) -eq 0 ] || erros=1
 
