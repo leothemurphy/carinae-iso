@@ -123,5 +123,31 @@ grep -q '/usr/local/share/carinaeos/configuracoes' "$R/usr/share/carinaeos/boasv
 [ -x "$R/usr/lib/carinaeos/juntar" ] && [ -f "$R/usr/share/polkit-1/actions/org.carinaeos.juntar-ver.policy" ] && echo "  Juntar discos: sim" || { echo "  ERRO: Juntar discos"; erros=1; }
 grep -q 'Icon=carinaeos-juntar' "$R/usr/local/share/applications/carinaeos-juntar.desktop" && echo "  ícones novos: sim" || { echo "  ERRO: ícones"; erros=1; }
 
+echo "== 6) o instalador do CarinaeOS (sem o Calamares) e o GRUB sem internet"
+[ -x "$R/usr/lib/carinaeos/instalador" ] && [ -f "$R/usr/local/share/carinaeos/instalador/Main.qml" ] && [ -x "$R/usr/local/bin/carinaeos-instalador" ] \
+  && echo "  instalador: sim" || { echo "  ERRO: falta o instalador"; erros=1; }
+grep -q 'carinaeos-instalador' "$R/usr/local/share/carinaeos/shell/shell/Fundo.qml" && grep -q 'carinaeos-instalador' "$R/usr/local/share/carinaeos-wl/shell/shell/Fundo.qml" \
+  && echo "  o atalho «Instalar o CarinaeOS» abre-o (X11 e Wayland)" || { echo "  ERRO: o atalho não abre o instalador"; erros=1; }
+for b in unsquashfs ntfsresize mkfs.vfat sfdisk; do
+  [ -e "$R/usr/bin/$b" ] || [ -e "$R/usr/sbin/$b" ] || [ -e "$R/sbin/$b" ] || { echo "  ERRO: falta $b (o instalador precisa)"; erros=1; }
+done
+ls "$R/usr/share/applications" "$R/usr/local/share/applications" 2>/dev/null | grep -qi calamares && { echo "  ERRO: ainda há atalhos do Calamares"; erros=1; } || echo "  sem o Calamares"
+# o repositório da ISO (dists/ + pool/): o índice tem de bater com o Release (senão o apt recusa-o) e ter os dois GRUB
+xorriso -osirrox on -indev "$ISO" -extract /dists "$T/dists" >/dev/null 2>&1
+rel=$(ls "$T"/dists/*/Release 2>/dev/null | head -1)
+if [ -z "$rel" ]; then echo "  ERRO: a ISO não tem o repositório (dists/)"; erros=1
+else
+  d=$(dirname "$rel"); mal=0
+  while read -r h tam f; do
+    [ -f "$d/$f" ] && [ "$f" != Release ] || continue   # (o Release lista-se a si próprio)
+    [ "$(sha256sum "$d/$f" | cut -d' ' -f1)" = "$h" ] || { echo "  ERRO: $f não bate com o Release (o apt recusa-o)"; mal=1; erros=1; }
+  done < <(awk '/^SHA256:/{f=1; next} /^[A-Za-z]/{f=0} f' "$rel")
+  [ $mal = 0 ] && echo "  repositório da ISO: índices iguais ao Release"
+  for p in grub-pc grub-efi-amd64 grub-efi-amd64-signed shim-signed; do
+    zcat "$d"/main/binary-amd64/Packages.gz 2>/dev/null | grep -qx "Package: $p" || { echo "  ERRO: falta o $p no repositório da ISO"; erros=1; }
+  done
+  echo "  GRUB no repositório da ISO: $(zcat "$d"/main/binary-amd64/Packages.gz 2>/dev/null | grep -cE '^Package: (grub-pc|grub-efi-amd64|grub-efi-amd64-signed|shim-signed)$') de 4"
+fi
+
 [ $erros = 0 ] && echo "== A ISO ESTÁ IGUAL AO PC DE REFERÊNCIA" || echo "== HÁ DIFERENÇAS (ver acima)"
 exit $erros

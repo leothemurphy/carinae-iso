@@ -54,10 +54,10 @@ sed -i 's/^title-text:.*/title-text: ""/; s/top = 52%/top = 62%/; s/item_color =
 sed -i 's/set gfxmode=800x600/set gfxmode=800x600\nset timeout=5/' $B/grub-pc/config.cfg
 grep -q 'set timeout=5' $B/grub-pc/config.cfg || echo 'set timeout=5' >> $B/grub-pc/config.cfg
 
-# ---- instalador: o grub-pc (BIOS) entra à parte (não pode ir com o grub-efi-amd64 na lista) -------
-mkdir -p config/packages.binary
-rm -f config/packages.binary/grub-pc_*.deb
-(cd config/packages.binary && apt-get download grub-pc)
+# ---- instalador: o grub-pc (BIOS) entra pela lista config/package-lists/instalador-bios.list.binary
+# (o live-build descarrega cada lista à parte e assina o índice; o antigo gancho 9200 refazia o índice
+# depois da assinatura e o apt recusava-o: «Hash Sum mismatch»)
+rm -rf config/packages.binary
 
 # ---- construir ----------------------------------------------------------------------------------
 lb config

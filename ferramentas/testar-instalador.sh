@@ -31,7 +31,8 @@ ligar() {   # ligar NOME UEFI(0|1) DISCO COM_ISO(0|1)
     local nome=$1 uefi=$2 disco=$3 iso=$4
     rm -f $T/mon $T/serie
     local fw=() arr=()
-    [ "$uefi" = 1 ] && fw=(-drive "if=pflash,format=raw,readonly=on,file=$CODE" -drive "if=pflash,format=raw,file=$T/vars.fd")
+    # UEFI na máquina q35 (SATA/AHCI, como os PCs com UEFI): na i440fx o OVMF não deixa o Linux ver o leitor de CD (IDE)
+    [ "$uefi" = 1 ] && fw=(-machine q35 -drive "if=pflash,format=raw,readonly=on,file=$CODE" -drive "if=pflash,format=raw,file=$T/vars.fd")
     # a consola principal é a série (o login da sessão ao vivo aparece lá)
     [ "$iso" = 1 ] && arr=(-cdrom "$ISO" -kernel "$T/vmlinuz" -initrd "$T/initrd.img" -append "$ARG console=tty0 console=ttyS0,115200")
     qemu-system-x86_64 $KVM -m 4096 -smp 2 -vga virtio -display none -nic none "${fw[@]}" \
@@ -84,7 +85,7 @@ cenario() {   # cenario NOME UEFI PEDIDO_JSON VERIFICAÇÃO_EXTRA
         tr -d '\r' < "$serie" | tail -n 25 | sed 's/^/  série: /'
         kill $Q; wait $Q 2>/dev/null; return
     fi
-    enviar "[ -d /sys/firmware/efi ] && echo MODO-UEFI || echo MODO-BIOS"
+    enviar "[ -d /sys/firmware/efi ] && echo FIRMWARE-\$((6+1))-UEFI || echo FIRMWARE-\$((6+1))-BIOS"
     local inicio=$SECONDS
     # o "$((40+2))" faz com que o marcador só apareça na saída (o eco do que se escreve mostra a conta)
     enviar "echo '$pedido' | sudo /usr/lib/carinaeos/instalador instalar >/tmp/i.txt 2>&1; echo CODIGO=\$?; grep -aE '^@(erro|json|feito)' /tmp/i.txt; sudo tail -n 25 /var/log/carinaeos-instalador.log; echo FIM-INST-\$((40+2))"
@@ -95,11 +96,12 @@ cenario() {   # cenario NOME UEFI PEDIDO_JSON VERIFICAÇÃO_EXTRA
     fi
     echo "  instalação: $(( (SECONDS - inicio) / 60 )) min $(( (SECONDS - inicio) % 60 )) s"
     sed -n '/FIM-INST-\$/,/FIM-INST-42/p' "$serie" | tr -d '\r' | grep -vE '^echo |FIM-INST' | tail -40 | sed 's/^/  saída: /'
-    if [ "$uefi" = 1 ]; then grep -aq "^MODO-UEFI" <(tr -d '\r' < "$serie") && ok "a sessão ao vivo arrancou em modo UEFI" || falha "a sessão ao vivo não arrancou em modo UEFI"
-    else grep -aq "^MODO-BIOS" <(tr -d '\r' < "$serie") && ok "a sessão ao vivo arrancou em modo BIOS" || falha "a sessão ao vivo não arrancou em modo BIOS"; fi
-    if tr -d '\r' < "$serie" | grep -aq "^CODIGO=0" && tr -d '\r' < "$serie" | grep -aq "^@feito"; then ok "o instalador acabou sem erros"
-    else falha "o instalador deu erro"; tr -d '\r' < "$serie" | grep -a "^@erro" | sed 's/^/  /'; fi
-    tr -d '\r' < "$serie" | grep -a '^@json' | tail -1 > $T/resultado.json
+    # (sem "^": o terminal põe códigos de controlo no início de algumas linhas)
+    if [ "$uefi" = 1 ]; then grep -aq "FIRMWARE-7-UEFI" "$serie" && ok "a sessão ao vivo arrancou em modo UEFI" || falha "a sessão ao vivo não arrancou em modo UEFI"
+    else grep -aq "FIRMWARE-7-BIOS" "$serie" && ok "a sessão ao vivo arrancou em modo BIOS" || falha "a sessão ao vivo não arrancou em modo BIOS"; fi
+    if grep -aq "CODIGO=0" "$serie" && grep -aq "@feito" "$serie"; then ok "o instalador acabou sem erros"
+    else falha "o instalador deu erro"; tr -d '\r' < "$serie" | grep -ao "@erro.*" | sed 's/^/  /'; fi
+    tr -d '\r' < "$serie" | grep -ao '@json {.*' | tail -1 > $T/resultado.json
     enviar "sudo poweroff"
     desligar
 
@@ -137,6 +139,7 @@ cenario() {   # cenario NOME UEFI PEDIDO_JSON VERIFICAÇÃO_EXTRA
     [ -e $M/usr/lib/carinaeos/instalador ] || [ -e $M/usr/local/share/carinaeos/instalador ] \
         && falha "o instalador ficou no sistema instalado" || ok "sem o instalador nem a sessão ao vivo no sistema instalado"
     grep -q "^UUID=" $M/etc/fstab && ok "fstab por UUID" || falha "o fstab não usa UUID"
+    [ -f $M/boot/grub/grub.cfg ] || falha "não há /boot/grub/grub.cfg (o GRUB não ficou instalado)"
     echo "  menu do arranque: $(grep -c '^menuentry\|^submenu' $M/boot/grub/grub.cfg 2>/dev/null) entradas: $(grep -oE "^(menuentry|submenu) '[^']*'" $M/boot/grub/grub.cfg | cut -d"'" -f2 | tr '\n' '|')"
     [ -n "$extra" ] && $extra "$L"
     umount $M
