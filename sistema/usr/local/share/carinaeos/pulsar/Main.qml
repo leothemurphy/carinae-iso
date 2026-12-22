@@ -71,6 +71,7 @@ ApplicationWindow {
     }
 
     Dialog {
+        focus: true
         id: novaLista
         property string ficheiro: ""
         anchors.centerIn: parent; modal: true; width: 420
@@ -98,6 +99,7 @@ ApplicationWindow {
     }
 
     Dialog {
+        focus: true
         id: novaRadio
         anchors.centerIn: parent; modal: true; width: 460
         background: Rectangle { color: Tema.c("#1b1726"); radius: 16; border.color: Tema.rgba(1, 1, 1, 0.1) }
@@ -109,7 +111,7 @@ ApplicationWindow {
         }
         footer: Row {
             layoutDirection: Qt.RightToLeft; spacing: 10; padding: 16
-            Botao { texto: "Adicionar"; destaque: true
+            Botao { texto: "Adicionar"; destaque: true; semEnter: !nomeRadio.text || !urlRadio.text
                 onClicked: { musica.adicionarRadio(nomeRadio.text, urlRadio.text); nomeRadio.text = ""; urlRadio.text = ""; novaRadio.close() } }
             Botao { texto: "Cancelar"; onClicked: novaRadio.close() }
         }
@@ -117,6 +119,7 @@ ApplicationWindow {
 
     // ---- escolher músicas para uma lista (nova ou existente) ----------------------------------
     Dialog {
+        focus: true
         id: escolherMusicas
         property string modo: "nova"
         property string lista: ""
@@ -174,7 +177,7 @@ ApplicationWindow {
         }
         footer: Row {
             layoutDirection: Qt.RightToLeft; spacing: 10; padding: 16
-            Botao { texto: escolherMusicas.modo === "nova" ? "Criar lista" : "Adicionar"; destaque: true
+            Botao { texto: escolherMusicas.modo === "nova" ? "Criar lista" : "Adicionar"; destaque: true; semEnter: true      // (o Enter na procura não cria a lista)
                 onClicked: {
                     if (escolherMusicas.modo === "nova") {
                         if (!nomeNova.text.trim()) { nomeNova.forceActiveFocus(); return }
@@ -190,6 +193,7 @@ ApplicationWindow {
 
     // ---- lista a partir de uma pasta ---------------------------------------------------------------
     Dialog {
+        focus: true
         id: deUmaPasta
         anchors.centerIn: parent; modal: true
         width: Math.min(janela.width - 80, 560); height: Math.min(janela.height - 60, 560)
@@ -224,6 +228,7 @@ ApplicationWindow {
     }
 
     Dialog {
+        focus: true
         id: renomear
         property alias campo: campoNome
         anchors.centerIn: parent; modal: true; width: 420
@@ -238,6 +243,7 @@ ApplicationWindow {
     }
 
     Dialog {
+        focus: true
         id: apagar
         property string nome: ""
         anchors.centerIn: parent; modal: true; width: 420
@@ -253,6 +259,14 @@ ApplicationWindow {
 
     // ---- componentes ----------------------------------------------------------------------------------
     component Botao: Rectangle {
+        // 17/12: o Enter carrega no botão principal, mas só dentro de uma janelinha de confirmação
+        property bool semEnter: false
+        function naJanelinha() {
+            for (let p = parent; p; p = p.parent) if (String(p).indexOf("QQuickPopupItem") === 0) return true;
+            return false;
+        }
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false
+                   enabled: b.visible && b.enabled && !b.semEnter && b.destaque && b.naJanelinha(); onActivated: b.clicked() }
         id: b
         property string texto
         property string icone: ""

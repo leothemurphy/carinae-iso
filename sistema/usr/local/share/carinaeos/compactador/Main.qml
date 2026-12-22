@@ -288,6 +288,7 @@ ApplicationWindow {
 
     // ---- extrair para… -----------------------------------------------------------------------------------
     Popup {
+        focus: true
         id: extracao
         anchors.centerIn: parent; width: Math.min(480, janela.width - 40); modal: true; padding: 22
         function abrir() { destino.text = comp.destinoSugerido.replace(/^\/home\/[^/]+/, "~"); open(); }
@@ -312,6 +313,7 @@ ApplicationWindow {
         }
     }
     Popup {
+        focus: true
         id: senha
         anchors.centerIn: parent; width: 380; modal: true; padding: 22
         function abrir() { campoSenha.text = ""; open(); campoSenha.forceActiveFocus(); }
@@ -397,6 +399,14 @@ ApplicationWindow {
         MouseArea { id: mbj; anchors.fill: parent; hoverEnabled: true; onClicked: bj.clicado() }
     }
     component Botao: Rectangle {
+        // 17/12: o Enter carrega no botão principal, mas só dentro de uma janelinha de confirmação
+        property bool semEnter: false
+        function naJanelinha() {
+            for (let p = parent; p; p = p.parent) if (String(p).indexOf("QQuickPopupItem") === 0) return true;
+            return false;
+        }
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false
+                   enabled: bt.visible && bt.enabled && !bt.semEnter && bt.highlighted && bt.naJanelinha(); onActivated: bt.clicked() }
         id: bt
         property string text
         property bool highlighted: false

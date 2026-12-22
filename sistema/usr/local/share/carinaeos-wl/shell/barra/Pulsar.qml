@@ -60,6 +60,8 @@ PlasmoidItem {
     readonly property string titulo: p ? (p.track || "") : ""
     readonly property string artista: p ? (p.artist || "") : ""
     readonly property string album: p ? (p.album || "") : ""
+    // 17/12: esta capa do YouTube é 4:3 com faixas pretas em cima e em baixo: aproxima-se até elas saírem
+    readonly property real capaZoom: /ytimg\.com\/vi\/[^\/]+\/hqdefault\.jpg$/.test(capa) ? 4 / 3 : 1
     readonly property string capa: {
         if (p && p.artUrl) return p.artUrl;
         // capa guardada pelo aplicativo Música (vinda da internet)
@@ -104,7 +106,7 @@ PlasmoidItem {
                 anchors.verticalCenter: parent.verticalCenter
                 color: Tema.rgba(1, 1, 1, 0.12)
                 Kirigami.Icon { anchors.fill: parent; anchors.margins: 2; source: "carinaeos-pulsar"; visible: capaMini.status !== Image.Ready }
-                Image { id: capaMini; anchors.fill: parent; source: raiz.capa; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(64, 64) }
+                Image { id: capaMini; anchors.fill: parent; scale: raiz.capaZoom; source: raiz.capa; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(64, 64) }
             }
             Row {
                 id: eqLeve      // equalizador: mexe enquanto toca
@@ -220,7 +222,7 @@ PlasmoidItem {
                         GradientStop { position: 1; color: Tema.c("#7a3550") }
                     }
                     Kirigami.Icon { anchors.centerIn: parent; width: parent.width * 0.35; height: width; source: "carinaeos-pulsar"; visible: capaGrande.status !== Image.Ready }
-                    Image { id: capaGrande; anchors.fill: parent; source: raiz.capa; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(600, 600) }
+                    Image { id: capaGrande; anchors.fill: parent; scale: raiz.capaZoom; source: raiz.capa; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(600, 600) }
                 }
                 Column {
                     width: parent.width; spacing: 2

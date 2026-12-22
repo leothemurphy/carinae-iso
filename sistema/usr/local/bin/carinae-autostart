@@ -25,6 +25,7 @@ IGNORAR = {
     "carinaeos-kwin-guarda.desktop", "carinaeos-medir-arranque.desktop", "polkit-kde-authentication-agent-1.desktop",
     "org.kde.discover.notifier.desktop", "org.kde.kalendarac.desktop",
     "picom.desktop", "compton.desktop",
+    "carinaeos-comando.desktop",       # a Nebulosa para o Plasma (a nossa é a carinaeos-comando-fundo: arrancava 2 vezes)
     # só servem no Plasma, no Wayland ou em máquinas virtuais
     "carinaeos-ambiente-inicio.desktop", "org.kde.xwaylandvideobridge.desktop", "spice-vdagent.desktop",          # o compositor já é arrancado pelo startcarinae
     # serviços do KDE que o CarinaeOS faz de outra forma (ou não precisa) — o arranque fica mais leve

@@ -3,6 +3,7 @@
 #   carinaeos-tube            abre o YouTube
 #   carinaeos-tube --musica   abre o YouTube Music
 #   carinaeos-tube --tv       abre o modo TV (o mesmo ecrã das televisões; ótimo em ecrã inteiro)
+# ⤓ Baixar (13/12): o vídeo ou a música que está aberta, ou a lista/álbum inteiro (baixar_tube.py, com o yt-dlp).
 # Uma janela só: se já estiver aberta, a segunda chamada só muda de separador.
 import hashlib
 import json
@@ -42,6 +43,31 @@ UA_TV = ('Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, li
 # o Chromium do Qt não deve pôr o seu próprio leitor nas teclas multimédia (fazemos nós, para a Dock)
 os.environ['QTWEBENGINE_CHROMIUM_FLAGS'] = (os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', '') +
     ' --disable-features=HardwareMediaKeyHandling,MediaSessionService --autoplay-policy=no-user-gesture-required').strip()
+
+# vídeo (13/12): a Intel HD 4600 (Haswell) só descodifica H.264 na placa; o YouTube manda VP9/AV1, que iam
+# todos para o processador. Com ~/.config/carinaeos/tube-h264 o Tube pede H.264 ao YouTube; com
+# ~/.config/carinaeos/tube-placa o Chromium descodifica o vídeo na placa (VA-API, controlador i965).
+# Sem os ficheiros, tudo como antes.
+_CFG = os.path.join(os.path.expanduser('~'), '.config', 'carinaeos')
+TUBE_H264 = os.path.exists(os.path.join(_CFG, 'tube-h264'))
+if os.path.exists(os.path.join(_CFG, 'tube-placa')):
+    os.environ.setdefault('LIBVA_DRIVER_NAME', 'i965')
+    os.environ['QTWEBENGINE_CHROMIUM_FLAGS'] += ' --enable-features=VaapiVideoDecodeLinuxGL --ignore-gpu-blocklist'
+SO_H264 = r'''
+// CarinaeOS — o Tube pede H.264 ao YouTube (o VP9 e o AV1 não são descodificados pela placa desta Intel)
+(() => {
+    const nao = /vp0?9|av01|av1/i;
+    try {
+        const ms = window.MediaSource;
+        if (ms && ms.isTypeSupported) {
+            const original = ms.isTypeSupported.bind(ms);
+            ms.isTypeSupported = (t) => nao.test(t || '') ? false : original(t);
+        }
+        const cp = HTMLMediaElement.prototype.canPlayType;
+        HTMLMediaElement.prototype.canPlayType = function (t) { return nao.test(t || '') ? '' : cp.call(this, t); };
+    } catch (e) { /* se falhar, o YouTube escolhe como sempre */ }
+})();
+'''
 
 
 def ler_ajustes():
@@ -99,7 +125,8 @@ def principal():
         from PySide6.QtWebEngineWidgets import QWebEngineView
         from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QMainWindow,
                                        QPushButton, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
-                                       QMenu, QMessageBox, QInputDialog)
+                                       QMessageBox, QInputDialog, QProgressBar, QFrame)
+        from PySide6.QtCore import QPoint
     except ImportError as e:
         try:
             import subprocess
@@ -163,10 +190,13 @@ def principal():
             ua = ' '.join(x for x in p.httpUserAgent().split() if not x.startswith('QtWebEngine/'))
             p.setHttpUserAgent(ua)
         p.setHttpAcceptLanguage('pt-PT,pt;q=0.9,en;q=0.6')
-        for nome_s, codigo, mundo in (('carinae-google', QUIRK_GOOGLE, MUNDO_PAGINA),
-                                      ('carinae-motor', motor, MUNDO_PAGINA),
-                                      ('carinae-canal', canal_js, MUNDO_NOSSO),
-                                      ('carinae-ajudante', ajudante, MUNDO_NOSSO)):
+        scripts = [('carinae-google', QUIRK_GOOGLE, MUNDO_PAGINA),
+                   ('carinae-motor', motor, MUNDO_PAGINA),
+                   ('carinae-canal', canal_js, MUNDO_NOSSO),
+                   ('carinae-ajudante', ajudante, MUNDO_NOSSO)]
+        if TUBE_H264:
+            scripts.insert(0, ('carinae-h264', SO_H264, MUNDO_PAGINA))
+        for nome_s, codigo, mundo in scripts:
             s = QWebEngineScript()
             s.setName(nome_s)
             s.setSourceCode(codigo)
@@ -185,6 +215,20 @@ def principal():
     intercetor = Intercetor(app)
     perfil_web.setUrlRequestInterceptor(intercetor)
     perfil_tv = perfil('tv', ua_tv=True)
+
+    # os cookies da sessão do Tube (para o yt-dlp baixar com a mesma conta: sem «confirme que não é um robô»)
+    from baixar_tube import Baixador, ytdlp, instalar_ytdlp, id_de, pasta_xdg
+    cookies_web = {}
+
+    def _cookie_mais(c):
+        cookies_web[(c.domain(), bytes(c.name()), c.path())] = QNetworkCookie(c)
+
+    def _cookie_menos(c):
+        cookies_web.pop((c.domain(), bytes(c.name()), c.path()), None)
+    _loja = perfil_web.cookieStore()
+    _loja.cookieAdded.connect(_cookie_mais)
+    _loja.cookieRemoved.connect(_cookie_menos)
+    _loja.loadAllCookies()
 
     cache_sb = {}
 
@@ -275,8 +319,86 @@ def principal():
                 return False
             return True
 
+    class MenuDentro(QFrame):
+        """Um menu desenhado dentro da janela do Tube. Os menus em janela à parte (QMenu) apareciam fora do sítio
+        nesta sessão; este é um painel filho da própria janela, posto por baixo do botão. Por trás dele vai um véu
+        transparente do tamanho da janela: um clique fora cai no véu e fecha o menu (sem filtros de eventos
+        globais, que fazem o motor de páginas do Qt ir abaixo). Esc fecha (só enquanto o menu está aberto)."""
+        def __init__(self, janela):
+            super().__init__(janela)
+            self.setObjectName('menuDentro')
+            self.setStyleSheet(
+                '#menuDentro{background:#26242d;border:1px solid rgba(255,255,255,.12);border-radius:10px}'
+                '#menuDentro QPushButton{color:#f2f0f6;background:transparent;border:none;text-align:left;'
+                'padding:8px 14px;border-radius:7px;font-weight:500}'
+                '#menuDentro QPushButton:hover{background:rgba(242,193,78,.16);color:#f2c14e}'
+                '#menuDentro QPushButton:disabled{color:#8d889a}'
+                '#menuDentro QFrame#sep{background:rgba(255,255,255,.08);max-height:1px;margin:4px 8px}')
+            self.col = QVBoxLayout(self)
+            self.col.setContentsMargins(6, 6, 6, 6)
+            self.col.setSpacing(1)
+            menu = self
+
+            class Veu(QWidget):
+                def mousePressEvent(self, ev):
+                    menu.fechar()
+                    ev.accept()
+            self.veu = Veu(janela)
+            self.veu.hide()
+            self.esc = QAction(janela)
+            self.esc.setShortcut(QKeySequence('Esc'))
+            self.esc.setEnabled(False)
+            self.esc.triggered.connect(self.fechar)
+            janela.addAction(self.esc)
+            self.hide()
+
+        def clear(self):
+            while self.col.count():
+                w = self.col.takeAt(0).widget()
+                if w:
+                    w.deleteLater()
+
+        def addAction(self, texto, f=None):
+            b = QPushButton(texto)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            if f:
+                b.clicked.connect(lambda _=False: (self.fechar(), f()))
+            self.col.addWidget(b)
+            return b
+
+        def addSeparator(self):
+            if self.col.count():
+                linha = QFrame()
+                linha.setObjectName('sep')
+                linha.setFixedHeight(1)
+                self.col.addWidget(linha)
+
+        def fechar(self):
+            self.hide()
+            self.veu.hide()
+            self.esc.setEnabled(False)
+
+        def alternar(self, botao, montar):
+            if self.isVisible():
+                self.fechar()
+                return
+            self.clear()
+            montar(self)
+            self.adjustSize()
+            pai = self.parentWidget()
+            p = botao.mapTo(pai, QPoint(0, botao.height() + 4))
+            x = max(8, min(p.x() + botao.width() - self.width(), pai.width() - self.width() - 8))
+            self.move(x, p.y())
+            self.veu.setGeometry(pai.rect())
+            self.veu.raise_()
+            self.veu.show()
+            self.raise_()
+            self.show()
+            self.esc.setEnabled(True)
+
     class Janela(QMainWindow):
         sessaoLida = Signal(object, str, bool, str)
+        ytdlpPronto = Signal(bool, str)
 
         def __init__(self):
             super().__init__()
@@ -327,22 +449,65 @@ def principal():
                 a.triggered.connect(lambda _=False, c=chave: self.mostrar(c))
                 self.addAction(a)
             linha.addStretch(1)
+            # ⤓ Baixar: o menu monta-se ao abrir, conforme o que está no separador
+            self.menu_dentro = MenuDentro(self)
+            baixar = QToolButton()
+            baixar.setText('⤓ Baixar ▾')
+            baixar.setToolTip('Baixar o vídeo ou a música que está aberta')
+            baixar.clicked.connect(lambda: self.menu_dentro.alternar(baixar, self.montar_menu_baixar))
+            linha.addWidget(baixar)
             conta = QToolButton()
-            conta.setText('👤 Conta')
+            conta.setText('👤 Conta ▾')
             conta.setToolTip('Entrar na conta Google')
-            menu = QMenu(conta)
-            menu.addAction('Entrar aqui (página do Google)', lambda: self.vista_web().setUrl(QUrl(
-                'https://accounts.google.com/ServiceLogin?service=youtube&continue=' +
-                urllib.parse.quote(ENDERECOS['musica' if self.atual == 'musica' else 'youtube']))))
-            menu.addAction('Entrar com a sessão do navegador (Chrome, Firefox…)', self.escolher_navegador)
-            menu.addSeparator()
-            menu.addAction('Sair da conta (apagar a sessão desta aplicação)', self.sair_conta)
-            conta.setMenu(menu)
-            conta.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+
+            def menu_conta(menu):
+                menu.addAction('Entrar aqui (página do Google)', lambda: self.vista_web().setUrl(QUrl(
+                    'https://accounts.google.com/ServiceLogin?service=youtube&continue=' +
+                    urllib.parse.quote(ENDERECOS['musica' if self.atual == 'musica' else 'youtube']))))
+                menu.addAction('Entrar com a sessão do navegador (Chrome, Firefox…)', self.escolher_navegador)
+                menu.addSeparator()
+                menu.addAction('Sair da conta (apagar a sessão desta aplicação)', self.sair_conta)
+            conta.clicked.connect(lambda: self.menu_dentro.alternar(conta, menu_conta))
             linha.addWidget(conta)
             self.contador = QLabel()
             linha.addWidget(self.contador)
             col.addWidget(self.barra)
+            # a faixa das transferências (só aparece enquanto se baixa, e uns segundos depois)
+            self.faixa = QWidget()
+            self.faixa.setObjectName('faixa')
+            self.faixa.setStyleSheet(
+                '#faixa{background:#24222b;border-bottom:1px solid rgba(255,255,255,.07)}'
+                'QLabel{color:#e6e2ee;padding:0 6px}'
+                'QPushButton,QToolButton{color:#f2c14e;background:transparent;border:none;padding:4px 10px;border-radius:6px;font-weight:600}'
+                'QPushButton:hover,QToolButton:hover{background:rgba(255,255,255,.07)}'
+                'QProgressBar{background:rgba(255,255,255,.10);border:none;border-radius:3px}'
+                'QProgressBar::chunk{background:#f2c14e;border-radius:3px}')
+            lf = QHBoxLayout(self.faixa)
+            lf.setContentsMargins(12, 4, 8, 4)
+            self.f_txt = QLabel()
+            self.f_barra = QProgressBar()
+            self.f_barra.setTextVisible(False)
+            self.f_barra.setFixedSize(220, 6)
+            self.f_abrir = QPushButton('Abrir a pasta')
+            self.f_abrir.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self._pasta_feita)))
+            self.f_cancelar = QToolButton()
+            self.f_cancelar.setText('✕ Cancelar')
+            self.f_cancelar.clicked.connect(lambda: self.baixador.cancelar())
+            lf.addWidget(self.f_txt, 1)
+            lf.addWidget(self.f_barra)
+            lf.addWidget(self.f_abrir)
+            lf.addWidget(self.f_cancelar)
+            self.faixa.hide()
+            col.addWidget(self.faixa)
+            self._pasta_feita, self._na_fila = '', 0
+            self.tempo_faixa = QTimer(self)
+            self.tempo_faixa.setSingleShot(True)
+            self.tempo_faixa.timeout.connect(lambda: self.baixador.proc is None and self.faixa.hide())
+            self.baixador = Baixador(lambda: list(cookies_web.values()), self)
+            self.baixador.progresso.connect(self.b_progresso)
+            self.baixador.acabou.connect(self.b_acabou)
+            self.baixador.fila_mudou.connect(lambda n: setattr(self, '_na_fila', n))
+            self.ytdlpPronto.connect(self.ytdlp_pronto)
             self.pilha = QStackedWidget()
             col.addWidget(self.pilha, 1)
             self.setCentralWidget(meio)
@@ -489,6 +654,10 @@ def principal():
         def ecra_inteiro(self, sim):
             self.barra.setVisible(not sim)
             if sim:
+                self.faixa.hide()
+            elif self.baixador.proc is not None:
+                self.faixa.show()
+            if sim:
                 if not self.isFullScreen():
                     self._maximizada = self.isMaximized()
                 self.showFullScreen()
@@ -496,6 +665,110 @@ def principal():
                 self.showMaximized()
             else:
                 self.showNormal()
+
+        # ---- ⤓ Baixar -------------------------------------------------------------------------------
+        def montar_menu_baixar(self, m):
+            v = self.vistas.get(self.atual)
+            url = v.url().toString() if v else ''
+            vid, lista = id_de(url)
+            try:
+                est = json.loads(self.estados.get(self.atual) or '{}')
+            except ValueError:
+                est = {}
+            if not vid and est.get('id'):          # Music / modo TV: o que está a tocar
+                vid = est['id']
+            titulo = est.get('titulo') if est.get('id') == vid and est.get('titulo') else (
+                (v.title() if v else '').replace(' - YouTube Music', '').replace(' - YouTube', ''))
+            if not titulo or (' ' not in titulo and '.' in titulo):   # ainda sem título: era o endereço
+                titulo = ''
+            curto = (titulo[:46] + '…') if len(titulo) > 47 else titulo
+            musica = self.atual == 'musica'
+            if vid:
+                if musica:
+                    m.addAction('🎵  Esta música em MP3' + (' — ' + curto if curto else ''),
+                                lambda: self.baixar('som', 'https://music.youtube.com/watch?v=' + vid, titulo))
+                    m.addAction('🎬  O vídeo desta música (MP4)',
+                                lambda: self.baixar('video', 'https://www.youtube.com/watch?v=' + vid, titulo))
+                else:
+                    m.addAction('🎬  Este vídeo em MP4' + (' — ' + curto if curto else ''),
+                                lambda: self.baixar('video', 'https://www.youtube.com/watch?v=' + vid, titulo))
+                    m.addAction('🎵  Só o som, em MP3',
+                                lambda: self.baixar('som', 'https://www.youtube.com/watch?v=' + vid, titulo))
+            if lista and not lista.startswith('RD'):  # as RD… são misturas automáticas sem fim
+                u = ('https://music.youtube.com' if musica else 'https://www.youtube.com') + '/playlist?list=' + lista
+                if vid:
+                    m.addSeparator()
+                if musica:
+                    m.addAction('💿  O álbum / a lista inteira em MP3', lambda: self.baixar('lista-som', u, 'lista'))
+                else:
+                    m.addAction('📋  A lista inteira em MP4', lambda: self.baixar('lista-video', u, 'lista'))
+                    m.addAction('📋  A lista inteira, só o som (MP3)', lambda: self.baixar('lista-som', u, 'lista'))
+            if not vid and not (lista and not lista.startswith('RD')):
+                a = m.addAction('Abre um vídeo ou põe uma música a tocar para a poder baixar')
+                a.setEnabled(False)
+            m.addSeparator()
+            m.addAction('📂  Abrir a pasta dos vídeos', lambda: self._abrir_pasta(pasta_xdg('VIDEOS', 'Vídeos')))
+            m.addAction('📂  Abrir a pasta das músicas', lambda: self._abrir_pasta(pasta_xdg('MUSIC', 'Músicas')))
+            if self.baixador.proc is not None:
+                m.addAction('✕  Cancelar as transferências', self.baixador.cancelar)
+
+        def _abrir_pasta(self, p):
+            os.makedirs(p, exist_ok=True)
+            QDesktopServices.openUrl(QUrl.fromLocalFile(p))
+
+        def baixar(self, tipo, url, titulo):
+            if ytdlp():
+                self.baixador.pedir(tipo, url, titulo)
+                return
+            r = QMessageBox.question(
+                self, 'Baixar', 'Para baixar é preciso o yt-dlp, um programa livre (uns 3 MB) que vem do site oficial '
+                '(GitHub) e é conferido antes de ser usado. Não pede senha.\n\nInstalar agora?')
+            if r != QMessageBox.StandardButton.Yes:
+                return
+            self._pedido_ytdlp = (tipo, url, titulo)
+            self.b_progresso('yt-dlp', -1, 'a instalar o yt-dlp…')
+
+            def corre():
+                ok, msg = instalar_ytdlp()
+                self.ytdlpPronto.emit(ok, msg)
+            threading.Thread(target=corre, daemon=True).start()
+
+        def ytdlp_pronto(self, ok, msg):
+            if ok and ytdlp():
+                self.baixador.pedir(*self._pedido_ytdlp)
+            else:
+                self.b_acabou(False, msg, '')
+
+        def b_progresso(self, titulo, n, txt):
+            self.tempo_faixa.stop()
+            if not self.isFullScreen():
+                self.faixa.show()
+            fila = ('   (+%d na fila)' % (self._na_fila - 1)) if self._na_fila > 1 else ''
+            self.f_txt.setText('⤓  %s%s%s' % (titulo[:70], ('  —  ' + txt) if txt else '', fila))
+            self.f_barra.show()
+            if n < 0:
+                self.f_barra.setRange(0, 0)
+            else:
+                self.f_barra.setRange(0, 100)
+                self.f_barra.setValue(int(n))
+            self.f_abrir.hide()
+            self.f_cancelar.show()
+
+        def b_acabou(self, ok, msg, pasta):
+            self._pasta_feita = pasta
+            self.f_txt.setText(('✓  ' if ok else '⚠  ') + msg)
+            self.f_barra.hide()
+            self.f_abrir.setVisible(bool(ok and pasta))
+            self.f_cancelar.hide()
+            if not self.isFullScreen():
+                self.faixa.show()
+            self.tempo_faixa.start(12000 if ok else 20000)
+            if ok and not self.isActiveWindow():
+                try:
+                    import subprocess
+                    subprocess.Popen(['notify-send', '-a', 'Carinae Tube', '-i', 'carinaeos-tube', 'Carinae Tube', msg])
+                except OSError:
+                    pass
 
         def contar(self, chave, n, segundos=0):
             ajustes[chave] = ajustes.get(chave, 0) + n
@@ -552,6 +825,12 @@ def principal():
                 return {}
 
         def closeEvent(self, ev):
+            if self.baixador.proc is not None:
+                r = QMessageBox.question(self, 'Carinae Tube', 'Ainda está a baixar. Fechar e cancelar a transferência?')
+                if r != QMessageBox.StandardButton.Yes:
+                    ev.ignore()
+                    return
+                self.baixador.cancelar()
             # os anúncios contados pelo motor nesta sessão juntam-se ao total
             ajustes['anuncios'] = ajustes.get('anuncios', 0) + sum(self._tirados().values())
             gravar_ajustes(ajustes)

@@ -78,7 +78,12 @@ ENTRA = [r'^usr/local/bin/(carinae|carinaeos|startcarinae|gravidade|aurora|eta)'
 FORA = [r'\.antes', r'\.bom$', r'\.com-tema$', r'\.copia$', r'\.removidos', r'\.dpkg-(old|new|dist)$',
         r'__pycache__', r'\.pyc$', r'\.orig$', r'~$',
         r'smb-.*\.cred', r'montar-rede', r'(senha|token|segredo|secret)s?\.(json|txt|conf)$',
-        r'/marca/antigo-', r'escondida-carinaeos$']
+        r'/marca/antigo-', r'escondida-carinaeos$',
+        # as apps próprias de código fechado entram só pelos .deb (hook 0300-apps-proprias): nada delas
+        # instalado à mão no PC (código, cópias antigas, lançadores e ícones repetidos)
+        r'^usr/local/(.*/)?avanti[^/]*$', r'^usr/local/share/avanti/',
+        r'/[^/]*-antes-[^/]*\.tar(\.gz)?$',   # cópias de segurança em arquivo (pastas-antes-g9.tar.gz)
+        r'^usr/local/(.*/)?carinae-(planilha|dossie)[^/]*$', r'^usr/local/share/carinae-(planilha|dossie)/']
 
 # as sessões que o PC esconde (renomeadas para *.escondida-carinaeos) também saem da ISO: anotadas para o hook
 ESCONDER = []

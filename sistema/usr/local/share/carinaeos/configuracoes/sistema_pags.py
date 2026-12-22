@@ -201,7 +201,9 @@ def aplicar_teclado(t=None):
 def _wayland():
     """Na sessão Wayland (Gravidade-wl) não há xinput/setxkbmap: é a Gravidade-wl que aplica o teclado.json
     e o rato.json sozinha, logo que mudam."""
-    return bool(os.environ.get('WAYLAND_DISPLAY')) and not os.environ.get('DISPLAY')
+    # (lá também há DISPLAY, o do Xwayland: é pelo XDG_SESSION_TYPE que se reconhece a sessão)
+    tipo = os.environ.get('XDG_SESSION_TYPE', '')
+    return tipo == 'wayland' if tipo else bool(os.environ.get('WAYLAND_DISPLAY'))
 
 
 def _ponteiros():

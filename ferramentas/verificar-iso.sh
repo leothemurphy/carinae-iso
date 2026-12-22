@@ -69,7 +69,7 @@ else echo "  todos os $(wc -l < "$A/config/pc/pacotes-pc.txt") pacotes do PC: in
 # a mais: só o que a sessão ao vivo e o instalador precisam. Um pacote a mais que traga um programa
 # (usr/share/applications) ou um arranque automático (etc/xdg/autostart) é erro, tal como qualquer KDE/GNOME.
 comm -13 "$A/config/pc/instalados-no-pc.txt" "$T/instalados" > "$T/a-mais"
-PERMITIDOS='^(live-|calamares|user-setup|sudo$|grub|shim|efibootmgr|os-prober|mokutil|linux-image|firmware-)'
+PERMITIDOS='^(live-|calamares|user-setup|sudo$|grub|shim|efibootmgr|os-prober|mokutil|linux-image|firmware-|avanti$|carinae-planilha$|carinae-dossie$)'
 DESKTOPS='^(plasma|kde-|kwin|kwallet|kinfocenter|kmenuedit|systemsettings|discover|spectacle|kde-spectacle|gnome-shell|gnome-session|gnome-control|nautilus|evolution$|xterm$|konsole|dolphin)'
 mais_apps=""
 while read -r p; do
@@ -80,6 +80,14 @@ while read -r p; do
 done < "$T/a-mais"
 echo "  pacotes a mais que o PC: $(wc -l < "$T/a-mais") (bibliotecas e o que a sessão ao vivo/instalador precisam)"
 if [ -n "$mais_apps" ]; then echo "  PROGRAMAS A MAIS QUE O PC NÃO TEM:$mais_apps"; erros=1; else echo "  nenhum programa nem arranque a mais que o PC"; fi
+
+echo "== 2c) as apps próprias (código fechado, só compiladas)"
+for p in carinae-planilha carinae-dossie avanti; do
+  v=$(awk -v p="$p" '$1=="Package:"{n=$2} $1=="Version:" && n==p {print $2; exit}' "$R/var/lib/dpkg/status")
+  if [ -n "$v" ]; then echo "  $p $v"; else echo "  FALTA: $p"; erros=1; fi
+done
+codigo=$(find "$R/usr/lib/avanti" "$R/usr/local/share/avanti" -name '*.py' ! -name 'arrancar.py' 2>/dev/null | head -3)
+if [ -n "$codigo" ]; then echo "  ERRO: há código do Avanti na ISO: $codigo"; erros=1; else echo "  sem código do Avanti (só o compilado)"; fi
 
 echo "== 3) nada da estrela antiga"
 achou=$(find "$R/usr" "$R/etc" -type f \( -name '*.svg' -o -name '*.png' \) -exec md5sum {} + 2>/dev/null | awk '{print $1}' | sort -u | comm -12 - <(awk '{print $1}' "$A/ferramentas/estrela-antiga.md5" | sort -u))

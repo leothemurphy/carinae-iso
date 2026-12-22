@@ -1991,7 +1991,7 @@ ApplicationWindow {
         }
         function abrirPara(i) {
             indice = i;
-            conteudo = "";
+            rapida.conteudo = "";   // (12/12: «conteudo» sozinho é o id de outro elemento)
             if (texto) {
                 const x = new XMLHttpRequest();
                 x.onreadystatechange = function() {

@@ -1,2 +1,8 @@
 #!/bin/sh
-exec python3 /usr/share/carinaeos/central/central.py "$@"
+# CarinaeOS — a Carinae Central saiu (06/12/2026): tudo o que tinha está nas Configurações.
+# Quem ainda a chamar (atalhos antigos, o Manual, as Boas-vindas) vai parar à página certa das Configurações.
+case "${1:-}" in
+    calendarios|drivers|ssh|firewall|jogos|celular|windows|clipboard|entrada|privacidade|cadeado|janelas)
+        exec carinaeos-configuracoes "$1" ;;
+    *)  exec carinaeos-configuracoes ;;
+esac

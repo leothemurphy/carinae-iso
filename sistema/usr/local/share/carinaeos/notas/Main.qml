@@ -571,6 +571,7 @@ ApplicationWindow {
 
     // ---- diálogos -------------------------------------------------------------------------------------
     Popup {
+        focus: true
         id: perguntaFechar
         property int indice: -1
         anchors.centerIn: parent; width: 420; modal: true; padding: 22
@@ -592,6 +593,7 @@ ApplicationWindow {
         }
     }
     Popup {
+        focus: true
         id: irLinha
         anchors.centerIn: parent; width: 320; modal: true; padding: 20
         function abrir() { campoLinha.text = ""; open(); campoLinha.forceActiveFocus(); }
@@ -698,6 +700,14 @@ ApplicationWindow {
     }
 
     component Botao: Rectangle {
+        // 17/12: o Enter carrega no botão principal, mas só dentro de uma janelinha de confirmação
+        property bool semEnter: false
+        function naJanelinha() {
+            for (let p = parent; p; p = p.parent) if (String(p).indexOf("QQuickPopupItem") === 0) return true;
+            return false;
+        }
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false
+                   enabled: bt.visible && bt.enabled && !bt.semEnter && bt.highlighted && bt.naJanelinha(); onActivated: bt.clicked() }
         id: bt
         property string text
         property bool highlighted: false

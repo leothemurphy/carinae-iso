@@ -1,0 +1,3 @@
+#!/bin/sh
+# CarinaeOS — Armazenamento: os discos, o que ocupa cada um, limpar e otimizar.  carinaeos-armazenamento [limpar]
+exec python3 /usr/local/share/carinaeos/armazenamento/armazenamento.py "$@"

@@ -12,12 +12,17 @@
 # Este ficheiro e o "motor": lista pastas, abre ficheiros, move para a lixeira,
 # renomeia, cria pastas e copia/cola. O desenho esta no Main.qml ao lado.
 
+import errno
 import fnmatch
+import hashlib
+import itertools
 import json
 import mimetypes
 import os
 import re
+import struct
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -51,7 +56,8 @@ HOME = os.path.expanduser('~')
 
 
 def _ler_estilo():
-    """O aspeto da janela: 'finder' (Finder.qml, o novo) ou 'windows' (Main.qml, o de antes).
+    """O aspeto da janela: 'carinae' (Carinae.qml, o de teste: dois painéis e ver o ficheiro ao lado),
+    'finder' (Finder.qml) ou 'windows' (Main.qml, o de antes).
     Escolhe-se em ~/.config/carinaeos/arquivos-estilo ou com CARINAE_ARQUIVOS_ESTILO=windows."""
     e = os.environ.get('CARINAE_ARQUIVOS_ESTILO', '').strip().lower()
     if not e:
@@ -60,6 +66,8 @@ def _ler_estilo():
                 e = f.read().strip().lower()
         except OSError:
             e = ''
+    if e in ('carinae', 'novo'):
+        return 'carinae'
     return 'windows' if e in ('windows', 'win', 'classico', 'clássico', 'main') else 'finder'
 
 
@@ -112,12 +120,36 @@ def e_rede(caminho):
     return any(caminho == m or caminho.startswith(m.rstrip('/') + '/') for m in montagens_rede())
 
 
+# 17/12: perguntas que se fazem na janela — numa pasta de rede confia-se e quem trabalha à parte logo vê
+def existe(c):
+    return bool(c) and (e_rede(c) or os.path.exists(c))
+
+
+def e_pasta(c):
+    return bool(c) and (e_rede(c) or os.path.isdir(c))
+
+
+def verdadeiro(c):
+    return os.path.normpath(c) if e_rede(c) else os.path.realpath(c)
+
+
+def disco_de(c):
+    """O disco (ou a partilha) onde está, sem perguntar ao servidor."""
+    if c == GVFS or c.startswith(GVFS + '/'):
+        return GVFS
+    pontos = [m for m in montagens_rede() if c == m or c.startswith(m.rstrip('/') + '/')]
+    return max(pontos, key=len) if pontos else os.lstat(c).st_dev
+
+
+TRANCAS_REDE = {}           # uma operação de cada vez em cada partilha, pela ordem em que foram pedidas
+
+
 def gvfs_ligado(ponto):
     """A partilha está montada? Vê-se pelo nome na lista do gvfs, sem perguntar ao servidor."""
     if not ponto:
         return False
     if not ponto.startswith(GVFS + '/'):
-        return gvfs_ligado(ponto)
+        return os.path.ismount(ponto)       # 17/12: um disco ou pen acabado de montar (antes chamava-se a si mesma)
     try:
         return os.path.basename(ponto.rstrip('/')) in os.listdir(GVFS)
     except OSError:
@@ -125,7 +157,30 @@ def gvfs_ligado(ponto):
 LIXO_I = os.path.join(LIXO, 'info')
 
 
+def ler_pasta_rede(caminho, no_cofre, trancado_de):
+    """17/12: lê uma pasta de rede fora da janela: [(nome, é pasta, stat, trancado)]. Uma pergunta por ficheiro."""
+    saida = []
+    with os.scandir(caminho) as ps:
+        for e in ps:
+            try:
+                st = e.stat()
+            except OSError:
+                continue
+            pasta = stat.S_ISDIR(st.st_mode)
+            trancado = trancado_de(e.path, ler=e.path in no_cofre)
+            if trancado and not pasta:
+                try:
+                    with open(e.path, 'rb') as f:
+                        pasta = f.read(16).startswith(CAB_PASTA)
+                except OSError:
+                    pass
+            saida.append((e.name, pasta, st, trancado))
+    return saida
+
+
 def na_lixeira(caminho):
+    if e_rede(caminho):
+        return False                    # (o realpath ia perguntar ao servidor)
     try:
         return os.path.realpath(os.path.dirname(caminho)) == os.path.realpath(LIXO_F)
     except (OSError, ValueError):
@@ -199,6 +254,23 @@ def uso_de(ponto):
         return round(1 - livre / total, 2), '%s livres de %s' % (tamanho_legivel(livre), tamanho_legivel(total))
     except OSError:
         return -1, ''
+
+
+def par_tamanhos(usado, total):
+    """«212 / 480 GB» (como o mosaico do disco): a unidade só uma vez quando é a mesma."""
+    a, b = tamanho_legivel(usado), tamanho_legivel(total)
+    ua, ub = a.split(' ')[-1], b.split(' ')[-1]
+    return '%s / %s' % (a.rsplit(' ', 1)[0] if ua == ub else a, b)
+
+
+def curto_de(ponto):
+    """«212 / 480 GB» de um disco montado ('' se não se sabe)."""
+    try:
+        st = os.statvfs(ponto)
+        total = st.f_blocks * st.f_frsize
+        return par_tamanhos(total - st.f_bfree * st.f_frsize, total) if total else ''
+    except OSError:
+        return ''
 
 
 def parte_de_junto(ponto):
@@ -747,6 +819,561 @@ class Miniaturas(QQuickImageProvider):
         return QImage(cache)
 
 
+# ---- «O que mudou?» e «Entrada» (05/12/2026) -----------------------------------------------------------------
+# Tudo fica neste PC, em ~/.local/share/carinaeos/documentos. Desligar sem desinstalar:
+# echo nao > ~/.config/carinaeos/documentos-tempo   (ou no menu Ver → «Mostrar o que mudou nas pastas»)
+DADOS_TEMPO = os.path.join(HOME, '.local/share/carinaeos/documentos')
+TEMPO_CFG = os.path.join(HOME, '.config/carinaeos/documentos-tempo')
+TEMPO_IGNORAR = {'node_modules', '.git', '__pycache__', '.cache', 'target', 'build', 'dist', '.venv', 'venv'}
+TEMPO_SISTEMA = ('/proc', '/sys', '/dev', '/run', '/tmp', '/var/tmp')
+TEMPO_MAX = 3000                  # pastas com mais itens do que isto não se comparam (seria lento e só ruído)
+PARCIAIS = ('.crdownload', '.part', '.partial', '.tmp', '.download', '.opdownload', '.!qb')
+ENTRADA_DIAS = 7                  # na primeira vez, a Entrada mostra o que chegou nos últimos 7 dias
+
+
+def tempo_ligado():
+    try:
+        with open(TEMPO_CFG, encoding='utf-8') as f:
+            return f.read().strip() != 'nao'
+    except OSError:
+        return True
+
+
+def _plural(n, um, varios):
+    return '%d %s' % (n, um if n == 1 else varios)
+
+
+def comparar_retratos(antes, agora):
+    """antes/agora: {nome: [tamanho, mtime, inode, pasta]} -> novos, alterados, apagados, renomeados [(velho, novo)]"""
+    so_antes = {n: v for n, v in antes.items() if n not in agora}
+    so_agora = {n: v for n, v in agora.items() if n not in antes}
+    # mudar de nome mantém o inode, o tamanho e a data; só o inode não chega (o disco reaproveita o
+    # inode de um ficheiro apagado para um novo)
+    por_inode = {(v[2], v[0], v[1]): n for n, v in so_antes.items() if v[2]}
+    renomeados = []
+    for n, v in list(so_agora.items()):
+        velho = por_inode.get((v[2], v[0], v[1])) if v[2] else None
+        if velho and velho in so_antes:
+            renomeados.append((velho, n))
+            del so_antes[velho]
+            del so_agora[n]
+    alterados = [n for n, v in agora.items() if n in antes and not v[3]
+                 and (v[0] != antes[n][0] or v[1] != antes[n][1])]
+    return sorted(so_agora), sorted(alterados), sorted(so_antes), sorted(renomeados)
+
+
+ENTRADA_HIST = os.path.join(DADOS_TEMPO, 'entrada-historico.json')
+ENTRADA_HIST_MAX = 1000
+_hist_trinco = threading.Lock()
+
+
+def _lugar_amigavel(p):
+    """/home/leo/Documentos/Orçamentos → Documentos/Orçamentos; /media/juntos/DISKMIX/X → DISKMIX/X"""
+    p = (p or '').rstrip('/')
+    if p == HOME:
+        return 'Pasta pessoal'
+    if p.startswith(HOME + '/'):
+        return p[len(HOME) + 1:]
+    if p.startswith('/media/juntos/'):
+        return p[len('/media/juntos/'):]
+    return p
+
+
+def entrada_historico_ler():
+    try:
+        with open(ENTRADA_HIST, encoding='utf-8') as f:
+            h = json.load(f)
+        return h if isinstance(h, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def entrada_historico_juntar(registos):
+    """registos: [dict(nome, de, para, acao, caminho)] — junta-lhes a data e hora e guarda (os mais recentes primeiro)"""
+    if not registos:
+        return
+    agora = time.time()
+    with _hist_trinco:
+        h = entrada_historico_ler()
+        for r in registos:
+            r = dict(r)
+            r['quando'] = agora
+            h.insert(0, r)
+        del h[ENTRADA_HIST_MAX:]
+        try:
+            os.makedirs(os.path.dirname(ENTRADA_HIST), exist_ok=True)
+            tmp = ENTRADA_HIST + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as o:
+                json.dump(h, o, ensure_ascii=False)
+            os.replace(tmp, ENTRADA_HIST)
+        except OSError:
+            pass
+
+
+# Todos os movimentos feitos pelo Documentos (copiar, transferir, apagar): o «O que mudou?» usa-os para dizer de
+# onde veio e para onde foi cada ficheiro, com dia e hora. Só neste PC; os últimos 5000.
+MOVIMENTOS = os.path.join(DADOS_TEMPO, 'movimentos.json')
+MOVIMENTOS_MAX = 5000
+DEPURACAO = os.path.join(DADOS_TEMPO, 'depuracao.log')
+
+
+def movimentos_ler():
+    try:
+        with open(MOVIMENTOS, encoding='utf-8') as f:
+            m = json.load(f)
+        return m if isinstance(m, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def movimentos_juntar(registos):
+    """registos: [dict(nome, nome_antes, de, para, acao)] com caminhos completos; junta a data e hora"""
+    if not registos:
+        return
+    agora = time.time()
+    with _hist_trinco:
+        m = movimentos_ler()
+        for r in registos:
+            r = dict(r)
+            r['quando'] = agora
+            m.insert(0, r)
+        del m[MOVIMENTOS_MAX:]
+        try:
+            os.makedirs(os.path.dirname(MOVIMENTOS), exist_ok=True)
+            tmp = MOVIMENTOS + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as o:
+                json.dump(m, o, ensure_ascii=False)
+            os.replace(tmp, MOVIMENTOS)
+        except OSError:
+            pass
+
+
+def depurar(texto):
+    """notas para perceber problemas (só o último meio mega fica)"""
+    try:
+        os.makedirs(os.path.dirname(DEPURACAO), exist_ok=True)
+        if os.path.exists(DEPURACAO) and os.path.getsize(DEPURACAO) > 512 * 1024:
+            os.replace(DEPURACAO, DEPURACAO + '.1')
+        with open(DEPURACAO, 'a', encoding='utf-8') as f:
+            f.write('%s %s\n' % (time.strftime('%d/%m %H:%M:%S'), texto))
+    except OSError:
+        pass
+
+
+def _quando_txt(t):
+    try:
+        q = time.localtime(float(t))
+    except (TypeError, ValueError):
+        return ''
+    hoje = time.localtime()
+    dia = 'hoje' if q[:3] == hoje[:3] else time.strftime('%d/%m/%Y', q)
+    return '%s às %s' % (dia, time.strftime('%H:%M', q))
+
+
+# ---- Cofre aberto (06/12/2026): o que se abre lá dentro fecha e volta a trancar quando se fecha o Cofre ----
+# A sessão é deste processo (os dois painéis partilham-na). As senhas dos ficheiros abertos ficam SÓ em memória,
+# enquanto o Cofre estiver aberto, para os voltar a trancar sem perguntar; ao fechar são esquecidas.
+COFRE_SLICE = 'carinae-cofre.slice'
+COFRE_ABERTOS = os.path.join(os.environ.get('XDG_DATA_HOME', os.path.join(HOME, '.local/share')),
+                             'carinaeos/cofre-abertos.json')     # sem senhas: só para não sair da lista
+COFRE_SESSAO = dict(aberto=False, desde=0.0, itens=[], proxy=None, flatpaks=[], apps=0)   # itens: dict(chave, trancado, aberto, senha)
+_cofre_trinco = threading.Lock()
+
+
+def cofre_marcas():
+    try:
+        with open(COFRE_ABERTOS, encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def cofre_marcas_gravar(d):
+    try:
+        os.makedirs(os.path.dirname(COFRE_ABERTOS), exist_ok=True)
+        tmp = COFRE_ABERTOS + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as o:
+            json.dump(d, o, ensure_ascii=False)
+        os.replace(tmp, COFRE_ABERTOS)
+    except OSError:
+        pass
+
+
+# ---- Escudo de DNS: o que entra no Cofre como página web fica também bloqueado no Escudo (para todo o sistema) ----
+ESCUDO_SOCK = '/run/carinaeos-escudo.sock'
+
+
+def escudo_pedir(pedido):
+    """fala com o Escudo (uma linha JSON); devolve o dicionário da resposta, ou dict(erro=…)"""
+    import socket as _s
+    try:
+        c = _s.socket(_s.AF_UNIX, _s.SOCK_STREAM)
+        c.settimeout(8)
+        c.connect(ESCUDO_SOCK)
+        c.sendall((json.dumps(pedido) + '\n').encode())
+        dados = b''
+        while not dados.endswith(b'\n'):
+            p = c.recv(65536)
+            if not p:
+                break
+            dados += p
+        c.close()
+        return json.loads(dados.decode() or '{}')
+    except Exception as e:
+        return dict(erro='o Escudo não respondeu (%s)' % e)
+
+
+# ---- Cofre: fechar sozinho (Sim/Não; 10, 30 ou 60 min desde que abriu) — fecha sempre ao bloquear o ecrã ou suspender
+COFRE_CONF = os.path.join(os.environ.get('XDG_CONFIG_HOME', os.path.join(HOME, '.config')), 'carinaeos-cofre.json')
+COFRE_MINUTOS = (10, 30, 60)
+
+
+def cofre_conf_ler():
+    c = dict(fecharSozinho=False, minutos=30)
+    try:
+        with open(COFRE_CONF, encoding='utf-8') as f:
+            c.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+    if c.get('minutos') not in COFRE_MINUTOS:
+        c['minutos'] = 30
+    c['fecharSozinho'] = bool(c.get('fecharSozinho'))
+    return c
+
+
+def cofre_conf_gravar(c):
+    try:
+        os.makedirs(os.path.dirname(COFRE_CONF), exist_ok=True)
+        tmp = COFRE_CONF + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(c, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, COFRE_CONF)
+    except OSError as e:
+        depurar('cofre: não gravei %s: %s' % (COFRE_CONF, e))
+
+
+# ---- páginas do Cofre: horário de acesso (o Escudo deixa-as abrir em todo o computador só nessas horas)
+DIAS_CURTOS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom']
+
+
+def hora_valida(t):
+    m = re.match(r'^\s*(\d{1,2})[:h.](\d{2})\s*$', t or '')
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        return ''
+    return '%02d:%02d' % (int(m.group(1)), int(m.group(2)))
+
+
+def horario_texto(h):
+    if not h or not h.get('abre'):
+        return ''
+    dias = sorted(set(h.get('dias') or range(7)))
+    if dias == list(range(7)):
+        q = 'todos os dias'
+    elif dias == list(range(5)):
+        q = 'seg a sex'
+    elif dias == [5, 6]:
+        q = 'fins de semana'
+    else:
+        q = ', '.join(DIAS_CURTOS[d] for d in dias)
+    return 'abre das %s às %s (%s)' % (h['abre'], h['fecha'], q)
+
+
+def horario_livre_agora(h, agora=None):
+    """igual ao do Escudo: está dentro do horário de acesso?"""
+    if not h or not h.get('abre'):
+        return False
+    t = time.localtime(agora)
+    a = int(h['abre'][:2]) * 60 + int(h['abre'][3:])
+    f = int(h['fecha'][:2]) * 60 + int(h['fecha'][3:])
+    m, d = t.tm_hour * 60 + t.tm_min, t.tm_wday
+    dias = set(h.get('dias') or range(7))
+    if a < f:
+        return d in dias and a <= m < f
+    return (m >= a and d in dias) or (m < f and (d - 1) % 7 in dias)     # passa da meia-noite
+
+
+def dominio_de(url):
+    from urllib.parse import urlsplit
+    u = url.strip()
+    if '://' not in u:
+        u = 'https://' + u
+    h = (urlsplit(u).hostname or '').lower().strip('.')
+    return h[4:] if h.startswith('www.') else h
+
+
+# ---- o navegador do Cofre resolve os nomes por um caminho só dele (o Escudo continua a bloquear o resto) -----
+# Um proxy SOCKS5 local (só 127.0.0.1) que pergunta o DNS diretamente a servidores públicos; o Chrome do Cofre
+# usa-o e não resolve nada sozinho. Corre enquanto o Cofre está aberto.
+DNS_PUBLICOS = ('1.1.1.1', '9.9.9.9', '8.8.8.8')
+
+
+def resolver_direto(nome):
+    import socket as _s, random
+    if re.match(r'^\d+\.\d+\.\d+\.\d+$', nome):
+        return nome
+    ident = random.randint(0, 65535)
+    q = struct.pack('>HHHHHH', ident, 0x0100, 1, 0, 0, 0)
+    for parte in nome.rstrip('.').split('.'):
+        q += bytes([len(parte)]) + parte.encode('idna')
+    q += b'\x00' + struct.pack('>HH', 1, 1)
+    for srv in DNS_PUBLICOS:
+        try:
+            s = _s.socket(_s.AF_INET, _s.SOCK_DGRAM)
+            s.settimeout(3)
+            s.sendto(q, (srv, 53))
+            r, _ = s.recvfrom(4096)
+            s.close()
+            if struct.unpack('>H', r[:2])[0] != ident:
+                continue
+            an = struct.unpack('>H', r[6:8])[0]
+            i = 12
+            while r[i]:                      # saltar a pergunta
+                i += r[i] + 1
+            i += 5
+            for _ in range(an):
+                if r[i] & 0xC0 == 0xC0:
+                    i += 2
+                else:
+                    while r[i]:
+                        i += r[i] + 1
+                    i += 1
+                tipo, _cl, _ttl, tam = struct.unpack('>HHIH', r[i:i + 10])
+                i += 10
+                if tipo == 1 and tam == 4:
+                    return '.'.join(str(b) for b in r[i:i + 4])
+                i += tam
+        except Exception:
+            continue
+    return None
+
+
+class ProxyCofre:
+    def __init__(self):
+        import socket as _s
+        self.s = _s.socket(_s.AF_INET, _s.SOCK_STREAM)
+        self.s.setsockopt(_s.SOL_SOCKET, _s.SO_REUSEADDR, 1)
+        self.s.bind(('127.0.0.1', 0))
+        self.s.listen(64)
+        self.porta = self.s.getsockname()[1]
+        self.vivo = True
+        threading.Thread(target=self._aceitar, daemon=True).start()
+
+    def parar(self):
+        self.vivo = False
+        try:
+            self.s.close()
+        except OSError:
+            pass
+
+    def _aceitar(self):
+        while self.vivo:
+            try:
+                c, _ = self.s.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._tratar, args=(c,), daemon=True).start()
+
+    @staticmethod
+    def _ler(c, n):
+        d = b''
+        while len(d) < n:
+            p = c.recv(n - len(d))
+            if not p:
+                raise OSError('fechou')
+            d += p
+        return d
+
+    def _tratar(self, c):
+        import socket as _s
+        try:
+            v, n = self._ler(c, 2)
+            self._ler(c, n)
+            c.sendall(b'\x05\x00')
+            _v, cmd, _r, at = self._ler(c, 4)
+            if at == 1:
+                host = '.'.join(str(b) for b in self._ler(c, 4))
+            elif at == 3:
+                host = self._ler(c, self._ler(c, 1)[0]).decode()
+            else:
+                c.sendall(b'\x05\x08\x00\x01' + b'\x00' * 6)
+                return
+            porta = struct.unpack('>H', self._ler(c, 2))[0]
+            ip = resolver_direto(host) if cmd == 1 else None
+            if not ip:
+                c.sendall(b'\x05\x04\x00\x01' + b'\x00' * 6)
+                return
+            d = _s.create_connection((ip, porta), timeout=15)
+            d.settimeout(None)
+            c.sendall(b'\x05\x00\x00\x01' + b'\x00' * 6)
+
+            def tubo(a, b):
+                try:
+                    while True:
+                        x = a.recv(65536)
+                        if not x:
+                            break
+                        b.sendall(x)
+                except OSError:
+                    pass
+                finally:
+                    for k in (a, b):
+                        try:
+                            k.shutdown(_s.SHUT_RDWR)
+                        except OSError:
+                            pass
+            threading.Thread(target=tubo, args=(d, c), daemon=True).start()
+            tubo(c, d)
+        except Exception:
+            try:
+                c.close()
+            except OSError:
+                pass
+
+
+COFRE_WEB = os.path.join(os.environ.get('XDG_DATA_HOME', os.path.join(HOME, '.local/share')), 'carinaeos/cofre-web.json')
+COFRE_PERFIL = '.var/app/com.google.Chrome/carinae-cofre'      # perfil do Chrome do Cofre (dentro do HOME)
+
+
+def cofre_web_ler():
+    try:
+        with open(COFRE_WEB, encoding='utf-8') as f:
+            d = json.load(f)
+        return [p for p in d if isinstance(p, dict) and p.get('url')] if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def cofre_web_gravar(lista):
+    os.makedirs(os.path.dirname(COFRE_WEB), exist_ok=True)
+    tmp = COFRE_WEB + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as o:
+        json.dump(lista, o, ensure_ascii=False, indent=1)
+    os.replace(tmp, COFRE_WEB)
+
+
+# ---- apps trancadas (as do Cadeado) ----
+PASTAS_APPS = [os.path.join(HOME, '.local/share/applications'), os.path.join(HOME, '.local/share/flatpak/exports/share/applications'),
+               '/var/lib/flatpak/exports/share/applications', '/usr/local/share/applications', '/usr/share/applications']
+
+
+def _ler_desktop(f):
+    d = {}
+    try:
+        with open(f, encoding='utf-8', errors='replace') as x:
+            dentro = False
+            for l in x:
+                l = l.strip()
+                if l.startswith('['):
+                    dentro = l == '[Desktop Entry]'
+                elif dentro and '=' in l:
+                    k, v = l.split('=', 1)
+                    d.setdefault(k.strip(), v.strip())
+    except OSError:
+        pass
+    return d
+
+
+def app_trancada_info(app_id):
+    """nome, ícone e o comando ORIGINAL (sem o pedido de senha do Cadeado) de uma app trancada"""
+    achados = [os.path.join(p, app_id) for p in PASTAS_APPS if os.path.isfile(os.path.join(p, app_id))]
+    if not achados:
+        return None
+    e = _ler_desktop(achados[0])
+    cmd = e.get('X-CarinaeOS-Cadeado-Exec', '')
+    if not cmd or cmd.startswith('carinaeos-cadeado'):
+        for f in achados[1:]:                 # a cópia do sistema tem o comando de verdade
+            x = _ler_desktop(f).get('Exec', '')
+            if x and not x.startswith('carinaeos-cadeado'):
+                cmd = x
+                break
+    if not cmd:
+        x = e.get('Exec', '')
+        cmd = '' if x.startswith('carinaeos-cadeado') else x
+    icone = e.get('Icon', '')
+    return dict(id=app_id, nome=e.get('Name[pt_BR]') or e.get('Name[pt]') or e.get('Name') or app_id, icone=icone,
+                comando=cmd, site=e.get('X-CarinaeOS-Site', ''))
+
+
+# ---- perfil do navegador do Cofre CIFRADO (gocryptfs): com o Cofre fechado só existe o "<perfil>.cifrado";
+# ao entrar no Cofre monta-se com a chave tirada da senha (carinaeos-cadeado chave-cofre); ao fechar, desmonta.
+_perfil_trinco = threading.Lock()
+
+
+def _gocryptfs(args, chave, timeout=60):
+    return subprocess.run(['gocryptfs', '-q', '-passfile', '/dev/stdin'] + args, input=chave, text=True,
+                          capture_output=True, timeout=timeout)
+
+
+def perfil_cofre_montar(chave):
+    """monta o perfil cifrado em COFRE_PERFIL; na 1.ª vez cria-o e passa para lá o perfil que já existia"""
+    if not shutil.which('gocryptfs') or not chave:
+        return False
+    perfil = os.path.join(HOME, COFRE_PERFIL)
+    cifra = perfil + '.cifrado'
+    with _perfil_trinco:
+        try:
+            if os.path.ismount(perfil):
+                return True
+            if not os.path.isfile(os.path.join(cifra, 'gocryptfs.conf')):
+                os.makedirs(cifra, exist_ok=True)
+                r = _gocryptfs(['-init', cifra], chave)
+                if r.returncode != 0:
+                    depurar('cofre: gocryptfs -init falhou: %s' % r.stderr.strip())
+                    return False
+                depurar('cofre: perfil cifrado criado em %s' % cifra)
+            # o que estiver na pasta (o perfil de antes, sem cifra): vai para dentro do cifrado e sai do disco
+            antigo = ''
+            if os.path.isdir(perfil) and os.listdir(perfil):
+                antigo = perfil + '.a-cifrar'
+                os.rename(perfil, antigo)
+            os.makedirs(perfil, exist_ok=True)
+            r = _gocryptfs([cifra, perfil], chave)
+            if r.returncode != 0:
+                depurar('cofre: gocryptfs não montou (%d): %s' % (r.returncode, r.stderr.strip()))
+                if antigo:
+                    os.rmdir(perfil)
+                    os.rename(antigo, perfil)
+                return False
+            if antigo:
+                c = subprocess.run(['cp', '-a', antigo + '/.', perfil + '/'], capture_output=True, text=True)
+                if c.returncode == 0:
+                    shutil.rmtree(antigo, ignore_errors=True)
+                    depurar('cofre: o perfil de antes passou para o cifrado (e saiu do disco sem cifra)')
+                else:
+                    depurar('cofre: não consegui copiar o perfil de antes (%s); fica em %s' % (c.stderr.strip(), antigo))
+            depurar('cofre: perfil cifrado aberto')
+            return True
+        except Exception as e:
+            depurar('cofre: perfil cifrado: %s' % e)
+            return False
+
+
+def perfil_cofre_fechar():
+    perfil = os.path.join(HOME, COFRE_PERFIL)
+    with _perfil_trinco:
+        if not os.path.ismount(perfil):
+            return
+        for i in range(10):
+            fu = shutil.which('fusermount3') or shutil.which('fusermount') or 'fusermount'
+            if subprocess.run([fu, '-u', perfil], capture_output=True).returncode == 0:
+                depurar('cofre: perfil cifrado fechado')
+                return
+            time.sleep(0.5)                                  # o navegador ainda está a sair
+        subprocess.run([fu, '-u', '-z', perfil], capture_output=True)
+        depurar('cofre: perfil cifrado fechado (à força: estava ocupado)')
+
+
+def lancar_no_cofre(cmd):
+    """corre num grupo do sistema próprio do Cofre (fechar o Cofre fecha-o inteiro)"""
+    if shutil.which('systemd-run'):
+        cmd = ['systemd-run', '--user', '--scope', '--slice=' + COFRE_SLICE, '--collect', '--quiet', '--'] + cmd
+    # CARINAE_COFRE=1: o Gravidade tira estas janelas das capturas de ecrã e gravações (as apps flatpak saem do grupo,
+    # mas levam o ambiente)
+    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     env=dict(os.environ, CARINAE_COFRE='1'))
+
+
 class Arquivos(QObject):
     mudou = Signal()
     listaMudou = Signal()        # só quando a lista de itens muda (não a cada clique na seleção)
@@ -803,6 +1430,7 @@ class Arquivos(QObject):
 
         def medir():
             self._uso_rede[ponto] = uso_de(ponto)
+            self._uso_rede_curto[ponto] = curto_de(ponto)
             QMetaObject.invokeMethod(self, '_navDeFundo', Qt.QueuedConnection)
         threading.Thread(target=medir, daemon=True).start()
 
@@ -812,7 +1440,7 @@ class Arquivos(QObject):
 
     def __init__(self):
         super().__init__()
-        self._uso_rede, self._uso_rede_t = {}, {}
+        self._uso_rede, self._uso_rede_t, self._uso_rede_curto = {}, {}, {}
         self._nav_cache = []
         self._nav_relogio = QTimer(self)
         self._nav_relogio.setSingleShot(True)
@@ -821,6 +1449,8 @@ class Arquivos(QObject):
         self._caminho = HOME
         self._itens = []
         self._filtro = ""
+        self._leituras = {}
+        self._tarefas = {}
         self._historico = []
         self._pos = -1
         self._etq = self._ler_etiquetas()
@@ -996,10 +1626,6 @@ class Arquivos(QObject):
         return self._locais
 
     @Property('QVariantList', constant=True)
-    def etiquetas(self):
-        return self._etiquetas
-
-    @Property('QVariantList', constant=True)
     def discos(self):
         return self._discos
 
@@ -1046,7 +1672,7 @@ class Arquivos(QObject):
             return
         marca('abrir %s' % caminho)
         caminho = os.path.abspath(os.path.expanduser(caminho))
-        if not os.path.isdir(caminho):
+        if not e_rede(caminho) and not os.path.isdir(caminho):      # na rede vê-se ao ler, fora da janela
             self.aviso.emit("Não consigo abrir: %s" % caminho)
             return
         self._caminho = caminho
@@ -1096,10 +1722,173 @@ class Arquivos(QObject):
     @Slot(str)
     def filtrar(self, texto):
         self._filtro = (texto or '').strip().lower()
+        self._listar(self._lido_de())
+
+    # ---- pastas de rede: lidas à parte, para a janela nunca ficar presa à espera do servidor (17/12) ------
+    def _lido_de(self):
+        """A última leitura desta pasta de rede (filtrar e ordenar não voltam a perguntar ao servidor)."""
+        lido = getattr(self, '_lido_rede', None)
+        return lido[1] if lido and lido[0] == self._caminho and e_rede(self._caminho) else None
+
+    def _pedir_leitura(self, c):
+        n = self._leitura_n = getattr(self, '_leitura_n', 0) + 1
+        self._leitura_pendente = True
+        if getattr(self, '_listado', None) != c:
+            self._listado, self._itens, self._selecao, self._lido_rede = c, [], [], None
+            self.mudou.emit()
+        try:
+            no_cofre = set(self._ler_cofre())
+        except Exception:
+            no_cofre = set()
+
+        def ler():
+            try:
+                r = (c, ler_pasta_rede(c, no_cofre, self._esta_trancado), '')
+            except PermissionError:
+                r = (c, [], 'Sem permissão para ler esta pasta')
+            except OSError:
+                r = (c, [], 'Não consigo abrir: %s' % c)
+            self._leituras[n] = r
+            try:
+                QMetaObject.invokeMethod(self, '_leituraPronta', Qt.QueuedConnection, Q_ARG(int, n))
+            except RuntimeError:
+                pass                        # a janela fechou entretanto
+        threading.Thread(target=ler, daemon=True).start()
+
+        def demora(txt):
+            if self._leitura_pendente and self._leitura_n == n:
+                self.aviso.emit(txt)
+        QTimer.singleShot(1000, self, lambda: demora('A ler a pasta de rede…'))
+        QTimer.singleShot(20000, self, lambda: demora('A pasta de rede não está a responder'))
+
+    @Slot(int)
+    def _leituraPronta(self, n):
+        r = self._leituras.pop(n, None)
+        if r is None or n != self._leitura_n:
+            return                          # já se pediu outra
+        self._leitura_pendente = False
+        if r[0] != self._caminho:
+            self._por_selecionar, self._por_renomear = None, False
+            return                          # entretanto mudou-se de pasta
+        if r[2]:
+            self.aviso.emit(r[2])
+        self._lido_rede = (r[0], r[1])
+        nome, self._por_selecionar = getattr(self, '_por_selecionar', None), None
+        renomear, self._por_renomear = getattr(self, '_por_renomear', False), False
+        self._listar(r[1])
+        if nome:
+            self.selecionarPorNome(nome)
+            if renomear:
+                self.pedeRenomear.emit()
+
+    # ---- pastas de rede: apagar, mudar o nome e criar também fora da janela (17/12) -----------------------
+    def _em_rede(self, onde, titulo, tarefa):
+        """Faz a tarefa à parte. Ela devolve (avisos, nome a escolher no fim ou None, abrir o campo do nome?)."""
+        pasta = self._caminho
+        n = self._tarefa_n = getattr(self, '_tarefa_n', 0) + 1
+        tranca = TRANCAS_REDE.setdefault(disco_de(onde), threading.Lock())
+        self._tarefas[n] = None
+
+        def correr():
+            with tranca:
+                try:
+                    r = tarefa()
+                except Exception as e:
+                    r = (['Falhou: %s' % (getattr(e, 'strerror', None) or e)], None, False)
+            self._tarefas[n] = (pasta,) + r
+            try:
+                QMetaObject.invokeMethod(self, '_fimRede', Qt.QueuedConnection, Q_ARG(int, n))
+            except RuntimeError:
+                pass                        # a janela fechou entretanto
+        threading.Thread(target=correr, daemon=True).start()
+
+        def demora(txt):
+            if n in self._tarefas:
+                self.aviso.emit(txt)
+        QTimer.singleShot(1000, self, lambda: demora(titulo + '…'))
+        QTimer.singleShot(20000, self, lambda: demora('A pasta de rede não está a responder'))
+
+    @Slot(int)
+    def _fimRede(self, n):
+        pasta, avisos, nome, renomear = self._tarefas.pop(n)
+        for a in avisos:
+            self.aviso.emit(a)
+        if pasta != self._caminho:
+            return                          # já se está noutra pasta
+        self._lido_rede = None
+        if nome:
+            self._por_selecionar, self._por_renomear = nome, renomear
         self._listar()
 
-    def _listar(self):
+    def _apagar_rede(self, alvos, permanente):
+        entrada = self._caminho == 'carinae:entrada'
+        fora = set(alvos)
+        self._itens = [i for i in self._itens if i['caminho'] not in fora]       # saem já da vista; se falhar, voltam
+        self._selecao = []
+        self.mudou.emit()
+
+        def tarefa():
+            avisos, feitos, sem_lixo = [], [], False
+            for c in alvos:
+                nome = os.path.basename(c.rstrip('/'))
+                try:
+                    if na_lixeira(c):
+                        apagar_da_lixeira(c)
+                    elif permanente:
+                        if os.path.isdir(c) and not os.path.islink(c):
+                            shutil.rmtree(c)
+                        else:
+                            os.remove(c)
+                    else:
+                        r = subprocess.run(['gio', 'trash', c], capture_output=True, text=True, timeout=120,
+                                           env=dict(os.environ, LC_ALL='C'))
+                        if r.returncode:
+                            e = r.stderr.strip()
+                            if 'support' in e or 'trash' in e.lower():
+                                sem_lixo = True
+                                continue
+                            raise OSError(0, e.rsplit(': ', 1)[-1] or 'o gio não conseguiu')
+                    feitos.append(c)
+                except subprocess.TimeoutExpired:
+                    avisos.append('Não consegui apagar %s: a rede não respondeu' % nome)
+                except Exception as e:
+                    avisos.append('Não consegui apagar %s: %s' % (nome, getattr(e, 'strerror', None) or e))
+            if sem_lixo:
+                avisos.append('Esta pasta de rede não tem Lixeira. Para apagar de vez: Shift+Del')
+            if feitos:
+                acao = 'Apagado de vez' if permanente else 'Para o Lixo'
+                movimentos_juntar([dict(nome=os.path.basename(c.rstrip('/')), nome_antes=os.path.basename(c.rstrip('/')),
+                                        de=os.path.dirname(c.rstrip('/')), para='', acao=acao) for c in feitos])
+                if entrada:
+                    entrada_historico_juntar([dict(nome=os.path.basename(c), de=_lugar_amigavel(os.path.dirname(c)),
+                                                   para='' if permanente else 'Lixo', caminho='', acao=acao) for c in feitos])
+            return avisos, None, False
+        onde = next(c for c in alvos if e_rede(c))
+        self._em_rede(onde, 'A apagar %s' % ('%d itens' % len(alvos) if len(alvos) > 1 else os.path.basename(alvos[0])), tarefa)
+
+    def _criar_rede(self, nomes, fazer, renomear, falha):
+        """nomes: os nomes a tentar, por ordem (o primeiro livre é o que fica)."""
+        pasta = self._caminho
+
+        def tarefa():
+            nome = next(x for x in nomes if not os.path.lexists(os.path.join(pasta, x)))
+            try:
+                fazer(os.path.join(pasta, nome))
+            except OSError as e:
+                return ['%s: %s' % (falha, e.strerror or e)], None, False
+            return [], nome, renomear
+        self._em_rede(pasta, 'A criar', tarefa)
+
+    def _listar(self, lido=None):
+        if not self._caminho.startswith('carinae:'):
+            if lido is None and e_rede(self._caminho):
+                self._pedir_leitura(self._caminho)
+                return
+        self._leitura_pendente = False
+        self._listado = self._caminho
         if self._caminho.startswith('carinae:'):
+            self._base_visita = None        # saiu da pasta: ao voltar compara com o que lá estava
+            self._mudancas = {}
             if self._caminho not in ('carinae:pesquisa', 'carinae:galeria', 'carinae:servidor'):
                 self._itens = []
             self._carregar_pagina()
@@ -1111,13 +1900,22 @@ class Arquivos(QObject):
         except Exception:
             pass
         itens = []
+        info = {e[0]: e[1:] for e in lido} if lido is not None else None      # (pasta de rede, já lida)
         try:
-            nomes = sorted(os.listdir(self._caminho),
-                           key=lambda n: (not os.path.isdir(os.path.join(self._caminho, n)), n.lower()))
+            nomes = list(info) if info is not None else \
+                sorted(os.listdir(self._caminho),
+                       key=lambda n: (not os.path.isdir(os.path.join(self._caminho, n)), n.lower()))
         except PermissionError:
             self.aviso.emit("Sem permissão para ler esta pasta")
             nomes = []
         padroes = self._padroes_escolha()
+        lento = info is not None or self._fs_lento(os.path.realpath(self._caminho))
+        no_cofre = set()
+        if lento and info is None:
+            try:
+                no_cofre = set(self._ler_cofre())
+            except Exception:
+                no_cofre = set()
         for nome in nomes:
             if nome.startswith('.') and not self._ocultos:
                 continue          # ocultos: só com Ctrl+H
@@ -1125,8 +1923,11 @@ class Arquivos(QObject):
                 continue
             p = os.path.join(self._caminho, nome)
             try:
-                pasta = os.path.isdir(p)
-                st = os.stat(p)
+                if info is not None:
+                    pasta, st, trancado = info[nome]
+                else:
+                    pasta = os.path.isdir(p)
+                    st = os.stat(p)
             except OSError:
                 continue
             if ESCOLHER and not pasta:
@@ -1134,8 +1935,9 @@ class Arquivos(QObject):
                     continue      # a escolher uma pasta: os ficheiros não interessam
                 if padroes and not any(fnmatch.fnmatch(nome.lower(), x) for x in padroes):
                     continue
-            trancado = self._esta_trancado(p)
-            if trancado and not pasta:
+            if info is None:
+                trancado = self._esta_trancado(p, ler=not lento or p in no_cofre)
+            if info is None and trancado and not pasta:
                 try:
                     with open(p, 'rb') as f:
                         pasta = f.read(16).startswith(CAB_PASTA)
@@ -1154,7 +1956,7 @@ class Arquivos(QObject):
                 miniatura=(not pasta) and os.path.splitext(nome)[1].lower() in (IMAGENS | VIDEOS),
                 video=os.path.splitext(nome)[1].lower() in VIDEOS,
                 trancado=trancado,
-                etiquetas=self._tags_do_item(p),
+                etiquetas=self._tags_do_item(p, atributos=not lento),
             ))
         if self._ordem == 'tamanho':
             itens.sort(key=lambda i: i['tamanhoNum'], reverse=not self._crescente)
@@ -1164,6 +1966,11 @@ class Arquivos(QObject):
             itens.sort(key=lambda i: (i['tipo'].lower(), i['nome'].lower()), reverse=not self._crescente)
         else:
             itens.sort(key=lambda i: (not i['pasta'], i['nome'].lower()), reverse=not self._crescente)
+        try:
+            itens = self._atualizar_mudancas(itens)
+        except Exception as e:          # o «O que mudou?» nunca pode impedir de ver a pasta
+            print('documentos: o que mudou falhou: %s' % e, file=sys.stderr)
+            self._mudancas = {}
         self._itens = itens
         if self._selecao:
             self._selecao = [i for i in self._selecao if i < len(itens)]
@@ -1186,7 +1993,8 @@ class Arquivos(QObject):
 
     def _vigiar(self, itens):
         try:
-            self._mtime_listado = os.stat(self._caminho).st_mtime_ns if not self._caminho.startswith('carinae:') else None
+            self._mtime_listado = None if self._caminho.startswith('carinae:') or e_rede(self._caminho) \
+                else os.stat(self._caminho).st_mtime_ns
         except OSError:
             self._mtime_listado = None
         antigos = self._vigia.directories() + self._vigia.files()
@@ -1208,6 +2016,9 @@ class Arquivos(QObject):
             r.start(espera)
 
     def _recarregarSozinho(self):
+        if self._caminho == 'carinae:entrada':
+            self._listar()
+            return
         if self._caminho.startswith('carinae:'):
             return
         nomes = [self._itens[i]['nome'] for i in self._selecao if 0 <= i < len(self._itens)]
@@ -1431,7 +2242,10 @@ class Arquivos(QObject):
         """O Cofre mostra exatamente o que está trancado agora."""
         d = self._ler_cofre()
         mudou = False
+        abertos = cofre_marcas()
         for caminho in list(d.keys()):
+            if caminho in abertos:          # aberto pelo Cofre agora: volta a trancar quando o Cofre fechar
+                continue
             if not os.path.exists(caminho) or not self._esta_trancado(caminho):
                 self._deslink_cofre(caminho)
                 # ao destrancar, as etiquetas voltam ao original
@@ -1455,13 +2269,21 @@ class Arquivos(QObject):
     def abrirCofre(self):
         """O Cofre é sempre fechado: pede a senha (fora da interface) antes de abrir."""
         import threading
+        if COFRE_SESSAO['aberto']:          # já aberto nesta sessão: entra sem perguntar outra vez
+            self.entrar(self.COFRE)
+            return
 
         def pedir():
             try:
-                r = subprocess.run(['carinaeos-cadeado', 'verificar', 'Cofre do CarinaeOS',
+                # "chave-cofre": pede a senha e, se certa, devolve a chave do perfil cifrado do navegador do Cofre
+                r = subprocess.run(['carinaeos-cadeado', 'chave-cofre', 'Cofre do CarinaeOS',
                                     'Esta pasta está protegida. Escreve a senha para entrar.'],
-                                   capture_output=True, timeout=300)
+                                   capture_output=True, text=True, timeout=300)
                 ok = r.returncode == 0
+                chave = r.stdout.strip() if ok else ''
+                if ok and not re.fullmatch(r'[0-9a-f]{64}', chave):
+                    chave = ''
+                COFRE_SESSAO['chave_nova'] = chave
             except Exception:
                 ok = False
             if ok:
@@ -1471,18 +2293,403 @@ class Arquivos(QObject):
 
         threading.Thread(target=pedir, daemon=True).start()
 
+    def ao_sair(self):
+        """chamado quando o Documentos fecha: o Cofre fecha e tranca tudo antes de sair"""
+        if COFRE_SESSAO['aberto']:
+            try:
+                self._cofre_fechar_agora()
+            except Exception as e:
+                depurar('cofre: ao sair falhou: %s' % e)
+
     @Slot()
     def _cofreFechado(self):
         self.aviso.emit('Cofre fechado')
 
     @Slot()
     def _entrarNoCofre(self):
+        with _cofre_trinco:
+            if not COFRE_SESSAO['aberto']:
+                COFRE_SESSAO.update(aberto=True, desde=time.time(), itens=[], flatpaks=[], apps=0,
+                                    chave=COFRE_SESSAO.pop('chave_nova', '') or None)
         self._sincronizar_cofre()
+        if COFRE_SESSAO.get('chave'):
+            threading.Thread(target=perfil_cofre_montar, args=(COFRE_SESSAO['chave'],), daemon=True).start()
+        threading.Thread(target=self._cofre_procurar, daemon=True).start()
+        # as páginas do Cofre têm de estar bloqueadas no Escudo (repara se alguma ficou de fora)
+        def garantir():
+            for p in cofre_web_ler():
+                if p.get('escudo', True) and p.get('dominio'):
+                    escudo_pedir(dict(acao='bloquear', dominio=p['dominio']))
+                    h = p.get('horario') or {}
+                    escudo_pedir(dict(acao='horario', dominio=p['dominio'], abre=h.get('abre', ''),
+                                      fecha=h.get('fecha', ''), dias=h.get('dias', [])))
+        threading.Thread(target=garantir, daemon=True).start()
         try:
             os.makedirs(self.COFRE, exist_ok=True)
         except OSError:
             pass
         self.entrar(self.COFRE)
+
+    # ---- sessão do Cofre -----------------------------------------------------------------------------------
+    def _no_cofre(self, caminho):
+        """está no Cofre ou dentro de uma pasta aberta pelo Cofre?"""
+        if not caminho or caminho.startswith('carinae:'):
+            return False
+        c = os.path.abspath(caminho)
+        raizes = [os.path.abspath(self.COFRE)] + [os.path.abspath(i['aberto']) for i in COFRE_SESSAO['itens']]
+        return any(c == r or c.startswith(r + '/') for r in raizes)
+
+    def _cofre_procurar(self):
+        """junta ao Cofre os ficheiros trancados ("*.trancado") que ainda lá não estão (trancados por outro caminho)"""
+        try:
+            conhecidos = set(self._ler_cofre().keys())
+            novos = []
+            for raiz in (HOME, '/media/juntos'):
+                if not os.path.isdir(raiz):
+                    continue
+                r = subprocess.run(['find', raiz, '-xdev', '(', '-name', '.*', '-prune', ')', '-o', '-type', 'f',
+                                    '-name', '*.trancado', '-print'], capture_output=True, text=True, timeout=120)
+                for p in r.stdout.splitlines():
+                    if p and p not in conhecidos and self._esta_trancado(p):
+                        novos.append(p)
+            for p in novos:
+                self._registar_no_cofre(p, True, [])
+            if novos:
+                depurar('cofre: encontrados %d trancados fora da lista: %s' % (len(novos), novos[:5]))
+                QMetaObject.invokeMethod(self, '_recarregarSeguro', Qt.QueuedConnection)
+        except Exception as e:
+            depurar('cofre: procurar falhou: %s' % e)
+
+    @Property('QVariantMap', notify=mudou)
+    def cofre(self):
+        s = COFRE_SESSAO
+        c = cofre_conf_ler()
+        return dict(aberto=s['aberto'], desde=s['desde'], abertos=len(s['itens']) + s.get('apps', 0),
+                    fecharSozinho=c['fecharSozinho'], minutos=c['minutos'],
+                    fechaEm=(s['desde'] + c['minutos'] * 60) if (s['aberto'] and c['fecharSozinho']) else 0,
+                    nomes=[os.path.basename(i['aberto']) for i in s['itens']],
+                    aqui=bool(s['aberto'] and self._no_cofre(self._caminho)))
+
+    def _cofre_abrir(self, trancado):
+        """pede a senha do ficheiro, decifra-o e abre-o no grupo do Cofre; a senha fica em memória para o voltar a
+        trancar quando o Cofre fechar"""
+        nome = os.path.basename(trancado)
+        if nome.endswith('.trancado'):
+            nome = nome[:-len('.trancado')]
+
+        def trabalhar():
+            erro = ''
+            for _ in range(5):
+                try:
+                    r = subprocess.run(['carinaeos-pedir-senha', '--titulo', 'Abrir “%s”' % nome, '--mensagem',
+                                        'Senha deste ficheiro. Volta a ficar trancado quando fechar o Cofre.',
+                                        '--botao', 'Abrir'] + (['--erro', erro] if erro else []),
+                                       capture_output=True, text=True, timeout=600)
+                except Exception as e:
+                    QMetaObject.invokeMethod(self, '_avisoSeguro', Qt.QueuedConnection, Q_ARG(str, 'Não consegui pedir a senha: %s' % e))
+                    return
+                if r.returncode != 0 or not r.stdout:
+                    return                                  # cancelou
+                senha = r.stdout[:-1] if r.stdout.endswith('\n') else r.stdout
+                a = subprocess.run(['carinaeos-cadeado', 'abrir-silencioso', trancado], input=senha + '\n',
+                                   capture_output=True, text=True, timeout=1800)
+                if a.returncode == 2:
+                    erro = 'Senha incorreta. Tente outra vez.'
+                    continue
+                if a.returncode != 0 or not a.stdout.strip():
+                    QMetaObject.invokeMethod(self, '_avisoSeguro', Qt.QueuedConnection,
+                                             Q_ARG(str, 'Não consegui abrir: %s' % (a.stderr.strip() or 'erro')))
+                    return
+                aberto = a.stdout.strip().splitlines()[-1]
+                chave = trancado          # a chave no cofre.json é o caminho trancado
+                with _cofre_trinco:
+                    COFRE_SESSAO['itens'].append(dict(chave=chave, trancado=trancado, aberto=aberto, senha=senha))
+                    m = cofre_marcas(); m[chave] = aberto; cofre_marcas_gravar(m)
+                self._deslink_cofre(trancado)
+                self._link_cofre(aberto)
+                depurar('cofre: aberto %s' % aberto)
+                if os.path.isdir(aberto):
+                    QMetaObject.invokeMethod(self, '_entrarSeguro', Qt.QueuedConnection, Q_ARG(str, aberto))
+                else:
+                    lancar_no_cofre(['xdg-open', aberto])
+                    QMetaObject.invokeMethod(self, '_recarregarSeguro', Qt.QueuedConnection)
+                return
+
+        threading.Thread(target=trabalhar, daemon=True).start()
+
+    # ---- Cofre → Apps (as apps trancadas no Cadeado) ----
+    @Property('QVariantList', notify=mudou)
+    def cofreApps(self):
+        try:
+            with open(os.path.join(HOME, '.config/carinaeos-cadeado.json'), encoding='utf-8') as f:
+                ids = json.load(f).get('apps', [])
+        except (OSError, ValueError):
+            ids = []
+        r = []
+        for i in ids:
+            a = app_trancada_info(i)
+            if a:
+                ic = a['icone']
+                a['imagem'] = ('file://' + ic) if ic.startswith('/') else ('image://icones/' + ic if ic else '')
+                r.append(a)
+        return r
+
+    @Slot(str)
+    def cofreAbrirApp(self, app_id):
+        import shlex
+        if not COFRE_SESSAO['aberto']:
+            return
+        a = app_trancada_info(app_id)
+        if not a or not a['comando']:
+            self.aviso.emit('Não encontrei como abrir esta app')
+            return
+        cmd = [p.replace('%%', '%') for p in shlex.split(a['comando']) if not (p.startswith('%') and len(p) == 2)]
+        if len(cmd) >= 3 and cmd[0] == 'flatpak' and cmd[1] == 'run':
+            fp = next((p for p in cmd[2:] if not p.startswith('-')), '')
+            try:
+                ja = subprocess.run(['flatpak', 'ps', '--columns=application'], capture_output=True, text=True, timeout=10).stdout.split()
+            except Exception:
+                ja = []
+            if fp and fp not in ja and fp not in COFRE_SESSAO['flatpaks']:
+                COFRE_SESSAO['flatpaks'].append(fp)        # só a fechamos com o Cofre se foi o Cofre que a abriu
+        lancar_no_cofre(cmd)
+        COFRE_SESSAO['apps'] = COFRE_SESSAO.get('apps', 0) + 1
+        depurar('cofre: app %s → %s' % (app_id, cmd))
+        self.aviso.emit('A abrir %s no Cofre' % a['nome'])
+        self.mudou.emit()
+
+    @Slot()
+    def cofreEscolherApps(self):
+        def trabalhar():
+            try:
+                subprocess.run(['carinaeos-cadeado', 'aplicativos'], timeout=3600)
+            except Exception:
+                pass
+            QMetaObject.invokeMethod(self, '_recarregarSeguro', Qt.QueuedConnection)
+        threading.Thread(target=trabalhar, daemon=True).start()
+
+    # ---- Cofre: fechar sozinho ----
+    @Slot(bool)
+    def cofreFecharSozinho(self, sim):
+        c = cofre_conf_ler(); c['fecharSozinho'] = bool(sim); cofre_conf_gravar(c)
+        depurar('cofre: fechar sozinho = %s (%d min)' % (c['fecharSozinho'], c['minutos']))
+        self.mudou.emit()
+
+    @Slot(int)
+    def cofreMinutos(self, minutos):
+        if minutos not in COFRE_MINUTOS:
+            return
+        c = cofre_conf_ler(); c['minutos'] = minutos; cofre_conf_gravar(c)
+        self.mudou.emit()
+
+    def cofre_fechar_sozinho(self, motivo, depois=None):
+        """fecha o Cofre sem ninguém carregar no botão (tempo, ecrã bloqueado, suspensão)"""
+        if not COFRE_SESSAO['aberto'] or getattr(self, '_a_fechar_cofre', False):
+            if depois:
+                depois()
+            return
+        self._a_fechar_cofre = True
+        depurar('cofre: a fechar sozinho (%s)' % motivo)
+        if self._no_cofre(self._caminho):
+            self.entrar('carinae:inicio')
+
+        def trabalhar():
+            try:
+                falhas = self._cofre_fechar_agora()
+            except Exception as e:
+                falhas = [str(e)]
+            self._a_fechar_cofre = False
+            if depois:
+                depois()
+            txt = ('Cofre fechado sozinho (%s): tudo trancado de novo' % motivo if not falhas else
+                   'Cofre fechado sozinho (%s), mas não consegui trancar: %s' % (motivo, '; '.join(falhas)))
+            QMetaObject.invokeMethod(self, '_avisoSeguro', Qt.QueuedConnection, Q_ARG(str, txt))
+            QMetaObject.invokeMethod(self, '_recarregarSeguro', Qt.QueuedConnection)
+        threading.Thread(target=trabalhar, daemon=True).start()
+
+    # ---- Cofre → Páginas web (nome + endereço; bloqueadas no Escudo; só abrem no navegador do Cofre) ----
+    @Property('QVariantList', notify=mudou)
+    def cofreWeb(self):
+        lista = cofre_web_ler()
+        for p in lista:
+            h = p.get('horario') or {}
+            p['horarioTexto'] = horario_texto(h)
+            p['livreAgora'] = horario_livre_agora(h)
+            p['abre'] = h.get('abre', ''); p['fecha'] = h.get('fecha', '')
+            p['dias'] = list(h.get('dias') or range(7))
+        return lista
+
+    @Slot(int, str, str, 'QVariantList')
+    def cofreWebHorario(self, i, abre, fecha, dias):
+        """horário de acesso de uma página (abre vazio = sem horário: bloqueada sempre fora do Cofre)"""
+        lista = cofre_web_ler()
+        if not COFRE_SESSAO['aberto'] or not (0 <= i < len(lista)):
+            return
+        p = lista[i]
+        if abre.strip():
+            a, f = hora_valida(abre), hora_valida(fecha)
+            ds = sorted({int(d) for d in (dias or []) if 0 <= int(d) <= 6})
+            if not a or not f:
+                self.aviso.emit('Escreva as horas assim: 18:00')
+                return
+            if a == f:
+                self.aviso.emit('A hora de abrir e a de fechar não podem ser iguais')
+                return
+            if not ds:
+                self.aviso.emit('Escolha pelo menos um dia')
+                return
+            p['horario'] = dict(abre=a, fecha=f, dias=ds)
+            pedido = dict(acao='horario', dominio=p['dominio'], abre=a, fecha=f, dias=ds)
+        else:
+            p.pop('horario', None)
+            pedido = dict(acao='horario', dominio=p['dominio'], abre='')
+        cofre_web_gravar(lista)
+        r = escudo_pedir(pedido)
+        depurar('cofre: horário %s → %s (Escudo: %s)' % (p['dominio'], p.get('horario'), r.get('erro', 'ok')))
+        if r.get('erro'):
+            self.aviso.emit('Horário guardado no Cofre, mas o Escudo não o aceitou: %s' % r['erro'])
+        else:
+            self.aviso.emit('«%s»: %s' % (p['nome'], horario_texto(p.get('horario')) or 'sem horário, só abre no Cofre'))
+        self.mudou.emit()
+
+    @Slot(str, str)
+    def cofreWebAdicionar(self, nome, url):
+        url = url.strip()
+        d = dominio_de(url)
+        if not d or '.' not in d:
+            self.aviso.emit('Esse endereço não parece uma página (ex.: facebook.com)')
+            return
+        if '://' not in url:
+            url = 'https://' + url
+        lista = cofre_web_ler()
+        if any(p.get('dominio') == d for p in lista):
+            self.aviso.emit('%s já está no Cofre' % d)
+            return
+        lista.append(dict(nome=nome.strip() or d, url=url, dominio=d, escudo=True, quando=time.time()))
+        cofre_web_gravar(lista)
+        r = escudo_pedir(dict(acao='bloquear', dominio=d))
+        depurar('cofre: página %s → Escudo: %s' % (d, r.get('erro', 'bloqueada')))
+        self.aviso.emit(('«%s» no Cofre e bloqueada no Escudo' % (nome.strip() or d)) if not r.get('erro')
+                        else 'Guardada no Cofre, mas o Escudo não a bloqueou: %s' % r['erro'])
+        self.mudou.emit()
+
+    @Slot(int)
+    def cofreWebAbrir(self, i):
+        lista = cofre_web_ler()
+        if not COFRE_SESSAO['aberto'] or not (0 <= i < len(lista)):
+            return
+        if not COFRE_SESSAO.get('proxy'):
+            COFRE_SESSAO['proxy'] = ProxyCofre()
+        perfil = os.path.join(HOME, COFRE_PERFIL)
+        if shutil.which('gocryptfs'):
+            # o perfil do navegador do Cofre só existe cifrado: sem ele aberto, não se abre a página
+            if not os.path.ismount(perfil) and not (COFRE_SESSAO.get('chave') and perfil_cofre_montar(COFRE_SESSAO['chave'])):
+                self.aviso.emit('Não consegui abrir o perfil cifrado do navegador do Cofre (veja o depuracao.log)')
+                return
+        else:
+            os.makedirs(perfil, exist_ok=True)
+        opcoes = ['--user-data-dir=' + perfil, '--proxy-server=socks5://127.0.0.1:%d' % COFRE_SESSAO['proxy'].porta,
+                  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--no-first-run',
+                  '--no-default-browser-check', '--app=' + lista[i]['url']]
+        if shutil.which('google-chrome'):
+            cmd = ['google-chrome'] + opcoes
+        elif shutil.which('chromium'):
+            cmd = ['chromium'] + opcoes
+        else:
+            cmd = ['flatpak', 'run', '--command=/app/bin/chrome', 'com.google.Chrome'] + opcoes
+        lancar_no_cofre(cmd)
+        COFRE_SESSAO['apps'] = COFRE_SESSAO.get('apps', 0) + 1
+        depurar('cofre: página %s (proxy %d)' % (lista[i]['url'], COFRE_SESSAO['proxy'].porta))
+        self.mudou.emit()
+
+    @Slot(int)
+    def cofreWebTirar(self, i):
+        lista = cofre_web_ler()
+        if not (0 <= i < len(lista)):
+            return
+        p = lista[i]
+
+        def trabalhar():
+            try:
+                ok = subprocess.run(['carinaeos-cadeado', 'verificar', 'Tirar «%s» do Cofre' % p['nome'],
+                                     'Depois de sair do Cofre, a página volta a abrir em qualquer navegador.'],
+                                    capture_output=True, timeout=300).returncode == 0
+            except Exception:
+                ok = False
+            if not ok:
+                return
+            novo = [x for x in cofre_web_ler() if x.get('dominio') != p['dominio']]
+            cofre_web_gravar(novo)
+            r = escudo_pedir(dict(acao='tirarBloqueado', dominio=p['dominio']))
+            QMetaObject.invokeMethod(self, '_avisoSeguro', Qt.QueuedConnection,
+                                     Q_ARG(str, '«%s» saiu do Cofre%s' % (p['nome'], '' if not r.get('erro') else ' (o Escudo: %s)' % r['erro'])))
+            QMetaObject.invokeMethod(self, '_recarregarSeguro', Qt.QueuedConnection)
+        threading.Thread(target=trabalhar, daemon=True).start()
+
+    @Slot(str)
+    def _avisoSeguro(self, texto):
+        self.aviso.emit(texto)
+
+    @Slot(str)
+    def _entrarSeguro(self, caminho):
+        self.entrar(caminho)
+
+    def _cofre_fechar_agora(self):
+        """fecha o que foi aberto no Cofre e volta a trancar tudo; devolve a lista de falhas"""
+        if shutil.which('systemctl'):
+            subprocess.run(['systemctl', '--user', 'stop', COFRE_SLICE], capture_output=True, timeout=60)
+        # o navegador do Cofre (perfil próprio) e as apps flatpak abertas pelo Cofre (o flatpak põe-nas fora do grupo)
+        subprocess.run(['pkill', '-f', 'user-data-dir=.*' + re.escape(COFRE_PERFIL)], capture_output=True)   # (não o gocryptfs)
+        for fp in COFRE_SESSAO.get('flatpaks', []):
+            subprocess.run(['flatpak', 'kill', fp], capture_output=True, timeout=30)
+        if COFRE_SESSAO.get('proxy'):
+            COFRE_SESSAO['proxy'].parar()
+            COFRE_SESSAO['proxy'] = None
+        time.sleep(1.0)                                     # as apps acabam de gravar e de fechar
+        perfil_cofre_fechar()                               # o perfil do navegador volta a ficar só cifrado
+        falhas = []
+        with _cofre_trinco:
+            itens = list(COFRE_SESSAO['itens'])
+        for i in itens:
+            ok = False
+            if os.path.exists(i['aberto']):
+                t = subprocess.run(['carinaeos-cadeado', 'trancar-silencioso', i['aberto']], input=i['senha'] + '\n',
+                                   capture_output=True, text=True, timeout=3600)
+                ok = t.returncode == 0
+                if not ok:
+                    falhas.append('%s: %s' % (os.path.basename(i['aberto']), t.stderr.strip() or 'erro'))
+            else:
+                falhas.append('%s: já não existe' % os.path.basename(i['aberto']))
+            self._deslink_cofre(i['aberto'])
+            if ok:
+                self._link_cofre(i['trancado'])
+            with _cofre_trinco:
+                m = cofre_marcas(); m.pop(i['chave'], None); cofre_marcas_gravar(m)
+                if i in COFRE_SESSAO['itens']:
+                    COFRE_SESSAO['itens'].remove(i)
+            i['senha'] = None
+            depurar('cofre: trancado de novo %s (%s)' % (i['trancado'], 'ok' if ok else 'FALHOU'))
+        with _cofre_trinco:
+            COFRE_SESSAO.update(aberto=False, desde=0.0, itens=[], flatpaks=[], apps=0, chave=None)
+        return falhas
+
+    @Slot()
+    def fecharCofre(self):
+        if not COFRE_SESSAO['aberto']:
+            return
+        if self._no_cofre(self._caminho):
+            self.entrar('carinae:inicio')
+        n = len(COFRE_SESSAO['itens'])
+        self.aviso.emit('A fechar o Cofre…' + (' (a trancar %d)' % n if n else ''))
+
+        def trabalhar():
+            falhas = self._cofre_fechar_agora()
+            txt = ('Cofre fechado: tudo trancado de novo' if not falhas else
+                   'Cofre fechado, mas não consegui trancar: ' + '; '.join(falhas))
+            QMetaObject.invokeMethod(self, '_avisoSeguro', Qt.QueuedConnection, Q_ARG(str, txt))
+            QMetaObject.invokeMethod(self, '_recarregarSeguro', Qt.QueuedConnection)
+
+        threading.Thread(target=trabalhar, daemon=True).start()
 
     def _registar_no_cofre(self, caminho, trancar, tags=None):
         d = self._ler_cofre()
@@ -1567,8 +2774,10 @@ class Arquivos(QObject):
                 pass
             # registar no cofre (antes: guarda as etiquetas para as devolver)
             try:
-                if trancar and os.path.exists(caminho):
-                    self._registar_no_cofre(caminho, True, etiquetas_antes)
+                # um ficheiro trancado passa a chamar-se "nome.ext.trancado"; uma pasta fica com o mesmo nome
+                final = caminho if (os.path.exists(caminho) and self._esta_trancado(caminho)) else caminho + '.trancado'
+                if trancar and os.path.exists(final):
+                    self._registar_no_cofre(final, True, etiquetas_antes)
                 elif not trancar:
                     self._registar_no_cofre(caminho, False)
             except Exception:
@@ -1781,10 +2990,37 @@ class Arquivos(QObject):
         self.mudou.emit()
 
     # ---- selos dos itens (etiquetas e cadeado) --------------------------------
+    # 16/12: em pastas da rede (SMB/gvfs) e em discos NTFS/exFAT/FUSE abrir CADA ficheiro para ver se tem cadeado
+    # (e ler os atributos das etiquetas) prendia a janela segundos a fio. Aí o cadeado vê-se pelo nome
+    # (".trancado") e pelo registo do Cofre; os atributos não se leem (esses discos não os guardam).
+    _FS_LENTOS = ('cifs', 'smb3', 'smbfs', 'nfs', 'nfs4', 'ntfs', 'ntfs3', 'exfat', 'vfat', 'msdos', 'fuseblk',
+                  'sshfs', '9p', 'davfs')
+
     @staticmethod
-    def _esta_trancado(caminho):
+    def _fs_lento(caminho):
+        """True se a pasta está num disco/partilha onde abrir ficheiro a ficheiro é lento."""
+        if '/gvfs/' in caminho or caminho.startswith('/run/user/') and '/gvfs' in caminho:
+            return True
+        melhor, tipo = '', ''
+        try:
+            with open('/proc/self/mountinfo', encoding='utf-8', errors='replace') as f:
+                for linha in f:
+                    partes = linha.split(' - ')
+                    if len(partes) < 2:
+                        continue
+                    ponto = partes[0].split()[4].replace('\\040', ' ')
+                    if (caminho == ponto or caminho.startswith(ponto.rstrip('/') + '/')) and len(ponto) >= len(melhor):
+                        melhor, tipo = ponto, partes[1].split()[0]
+        except (OSError, IndexError):
+            return False
+        return tipo in Arquivos._FS_LENTOS or tipo.startswith('fuse.') and tipo != 'fuse.portal'
+
+    @staticmethod
+    def _esta_trancado(caminho, ler=True):
         if caminho.endswith('.trancado'):
             return True
+        if not ler:
+            return False
         try:
             with open(caminho, 'rb') as f:
                 cab = f.read(16)
@@ -1792,11 +3028,12 @@ class Arquivos(QObject):
         except OSError:
             return False
 
-    def _tags_do_item(self, caminho):
+    def _tags_do_item(self, caminho, atributos=True):
         nomes = []
         try:
-            bruto = os.getxattr(caminho, 'user.xdg.tags')
-            nomes = [n for n in bruto.decode(errors='ignore').split(',') if n]
+            if atributos:
+                bruto = os.getxattr(caminho, 'user.xdg.tags')
+                nomes = [n for n in bruto.decode(errors='ignore').split(',') if n]
         except Exception:
             nomes = []
         if not nomes:
@@ -1846,12 +3083,12 @@ class Arquivos(QObject):
             self._crescente = not self._crescente
         else:
             self._ordem, self._crescente = campo, True
-        self._listar()
+        self._listar(self._lido_de())
 
     @Slot()
     def alternarOcultos(self):
         self._ocultos = not self._ocultos
-        self._listar()
+        self._listar(self._lido_de())
 
     @Property('QVariantList', notify=mudou)
     def selecao(self):
@@ -1918,6 +3155,9 @@ class Arquivos(QObject):
 
     @Slot(str)
     def selecionarPorNome(self, nome):
+        if getattr(self, '_leitura_pendente', False):
+            self._por_selecionar = nome      # a pasta de rede ainda está a ser lida: seleciona-se no fim
+            return
         for i, item in enumerate(self._itens):
             if item['nome'] == nome:
                 self._selecao = [i]
@@ -2305,6 +3545,8 @@ class Arquivos(QObject):
     # ---- a Lixeira --------------------------------------------------------------------------
     @Property(bool, notify=mudou)
     def naLixeira(self):
+        if e_rede(self._caminho):
+            return False
         try:
             return os.path.realpath(self._caminho) == os.path.realpath(LIXO_F)
         except (OSError, ValueError):
@@ -2356,6 +3598,17 @@ class Arquivos(QObject):
     @Slot(bool)
     def apagarSelecao(self, permanente):
         alvos = [self._itens[i]['caminho'] for i in self._selecao if 0 <= i < len(self._itens)]
+        if any(e_rede(c) for c in alvos):
+            self._apagar_rede(alvos, permanente)
+            return
+        if alvos:
+            movimentos_juntar([dict(nome=os.path.basename(c.rstrip('/')), nome_antes=os.path.basename(c.rstrip('/')),
+                                    de=os.path.dirname(c.rstrip('/')), para='',
+                                    acao='Apagado de vez' if permanente else 'Para o Lixo') for c in alvos])
+        if self._caminho == 'carinae:entrada' and alvos:
+            entrada_historico_juntar([dict(nome=os.path.basename(c), de=_lugar_amigavel(os.path.dirname(c)),
+                                           para='Lixo' if not permanente else '', caminho='',
+                                           acao='Apagado de vez' if permanente else 'Para o Lixo') for c in alvos])
         for caminho in alvos:
             try:
                 if na_lixeira(caminho):          # na Lixeira, "eliminar" é de vez
@@ -2405,6 +3658,10 @@ class Arquivos(QObject):
         item = self._itens[indice]
         base = os.path.splitext(item['nome'])
         nome = '%s - Atalho%s' % (base[0], base[1])
+        if e_rede(self._caminho):
+            self._criar_rede(itertools.chain([nome], ('%s - Atalho (%d)%s' % (base[0], n, base[1]) for n in itertools.count(2))),
+                             lambda d: os.symlink(item['caminho'], d), False, 'Não consegui criar o atalho')
+            return
         destino = os.path.join(self._caminho, nome)
         n = 1
         while os.path.exists(destino):
@@ -2422,6 +3679,9 @@ class Arquivos(QObject):
         if not (0 <= indice < len(self._itens)):
             return
         caminho = self._itens[indice]['caminho']
+        if e_rede(caminho):
+            self._apagar_rede([caminho], permanente)
+            return
         try:
             if permanente:
                 if os.path.isdir(caminho):
@@ -2440,10 +3700,16 @@ class Arquivos(QObject):
         if not (0 <= indice < len(self._itens)):
             return
         item = self._itens[indice]
-        if os.path.islink(item['caminho']):
+        if not e_rede(item['caminho']) and os.path.islink(item['caminho']):
             real = os.path.realpath(item['caminho'])
             if os.path.exists(real):
                 item = dict(item, caminho=real)
+        if item['trancado'] and COFRE_SESSAO['aberto'] and self._no_cofre(self._caminho):
+            self._cofre_abrir(item['caminho'])
+            return
+        if not item['trancado'] and not item['pasta'] and COFRE_SESSAO['aberto'] and self._no_cofre(item['caminho']):
+            lancar_no_cofre(['xdg-open', item['caminho']])     # dentro de uma pasta aberta pelo Cofre
+            return
         if item['trancado']:
             try:
                 subprocess.Popen(['carinaeos-cadeado', 'abrir', item['caminho']], start_new_session=True)
@@ -2468,6 +3734,9 @@ class Arquivos(QObject):
         if not (0 <= indice < len(self._itens)):
             return
         caminho = self._itens[indice]['caminho']
+        if e_rede(caminho):
+            self._apagar_rede([caminho], False)
+            return
         try:
             if na_lixeira(caminho):
                 apagar_da_lixeira(caminho)
@@ -2482,7 +3751,21 @@ class Arquivos(QObject):
         if not (0 <= indice < len(self._itens)) or not novo.strip():
             return
         item = self._itens[indice]
-        destino = os.path.join(self._caminho, novo.strip())
+        # na pasta onde o item está (na Galeria e na pesquisa os itens vêm de pastas diferentes)
+        destino = os.path.join(os.path.dirname(item['caminho'].rstrip('/')), novo.strip())
+        if e_rede(item['caminho']):
+            origem = item['caminho']
+
+            def tarefa():
+                if os.path.lexists(destino):
+                    return ["Já existe um item com esse nome"], None, False
+                try:
+                    os.rename(origem, destino)
+                except OSError as e:
+                    return ["Não consegui renomear: %s" % (e.strerror or e)], None, False
+                return [], os.path.basename(destino), False
+            self._em_rede(origem, 'A mudar o nome', tarefa)
+            return
         if os.path.exists(destino):
             self.aviso.emit("Já existe um item com esse nome")
             return
@@ -2494,6 +3777,9 @@ class Arquivos(QObject):
 
     @Slot()
     def novaPasta(self):
+        if e_rede(self._caminho):
+            self._nova_pasta_rede(False)
+            return
         base = os.path.join(self._caminho, 'Nova pasta')
         destino, n = base, 1
         while os.path.exists(destino):
@@ -2519,28 +3805,29 @@ class Arquivos(QObject):
             self._recortados = True
             self.aviso.emit("Recortado: %s" % self._itens[indice]['nome'])
 
-    def _destino_livre(self, nome):
+    def _destino_livre(self, nome, pasta=None):
         """Como no Windows: se o nome já existe, cria 'nome - Cópia'."""
-        destino = os.path.join(self._caminho, nome)
+        pasta = pasta or self._caminho
+        destino = os.path.join(pasta, nome)
         if not os.path.exists(destino):
             return destino
         raiz, ext = os.path.splitext(nome)
         candidato = '%s - Cópia%s' % (raiz, ext)
         n = 1
-        while os.path.exists(os.path.join(self._caminho, candidato)):
+        while os.path.exists(os.path.join(pasta, candidato)):
             n += 1
             candidato = '%s - Cópia (%d)%s' % (raiz, n, ext)
-        return os.path.join(self._caminho, candidato)
+        return os.path.join(pasta, candidato)
 
     @Slot(str)
     def colarEm(self, pasta):
         """Botão direito numa pasta › Colar dentro da pasta."""
-        if not pasta or pasta.startswith('carinae:') or not os.path.isdir(pasta):
+        if not pasta or pasta.startswith('carinae:') or not e_pasta(pasta):
             return
         origens, cortar = list(self._copiados), self._recortados
         if not origens:
             origens, cortar = self._ler_da_area()
-        origens = [o for o in origens if o and os.path.exists(o) and os.path.abspath(o) != os.path.abspath(pasta)]
+        origens = [o for o in origens if existe(o) and os.path.abspath(o) != os.path.abspath(pasta)]
         if not origens:
             return
         self._copiados, self._recortados = [], False
@@ -2556,7 +3843,7 @@ class Arquivos(QObject):
         origens, cortar = list(self._copiados), self._recortados
         if not origens:
             origens, cortar = self._ler_da_area()
-        origens = [o for o in origens if o and os.path.exists(o)]
+        origens = [o for o in origens if existe(o)]
         if not origens:
             return
         self._copiados, self._recortados = [], False
@@ -2597,7 +3884,8 @@ class Arquivos(QObject):
     # cópias em segundo plano, área de transferência partilhada com os outros programas
     # =========================================================================================
     PAGINAS = {'carinae:inicio': 'Início', 'carinae:computador': 'Este computador',
-               'carinae:rede': 'Rede', 'carinae:pesquisa': 'Pesquisa', 'carinae:galeria': 'Galeria'}
+               'carinae:rede': 'Rede', 'carinae:pesquisa': 'Pesquisa', 'carinae:galeria': 'Galeria',
+               'carinae:entrada': 'Entrada'}
     progresso = Signal()
     paginaMudou = Signal()
     pedeCredenciais = Signal(str, str, str)      # alvo (url ou host), título, utilizador sugerido
@@ -2644,15 +3932,18 @@ class Arquivos(QObject):
     def navegacao(self):
         """Painel de navegação do Windows 11: Início, Galeria | fixadas | Este computador (unidades) | Rede."""
         nav = [dict(nome='Início', caminho='carinae:inicio', icone='win:inicio', nivel=0),
-               dict(nome='Galeria', caminho='carinae:galeria', icone='win:galeria', nivel=0),
-               dict(separador=True)]
+               dict(nome='Galeria', caminho='carinae:galeria', icone='win:galeria', nivel=0)]
+        if tempo_ligado():
+            n = self._entrada_contagem()
+            nav.append(dict(nome='Entrada', caminho='carinae:entrada', icone='win:entrada', nivel=0, contagem=n))
+        nav.append(dict(separador=True))
         for f in self.pastas_utilizador():
             nav.append(dict(nome=f['nome'], caminho=f['caminho'], icone=f['icone'], nivel=0, fixado=True))
         for c in self._fixadas():
             if e_rede(c) or os.path.isdir(c):
                 nav.append(dict(nome=os.path.basename(c) or c, caminho=c, icone=icone_de(c, True), nivel=0,
                                 fixado=True, removivel=True))
-        nav.append(dict(nome='Cofre', caminho='', cofre=True, icone='win:cofre', nivel=0))
+        nav.append(dict(nome='Cofre', caminho='', cofre=True, icone='win:cofre', nivel=0, cofreAberto=COFRE_SESSAO['aberto']))
         os.makedirs(LIXO_F, exist_ok=True)
         nav.append(dict(nome='Lixeira', caminho=LIXO_F, icone='win:lixeira', nivel=0))
         for i, e in enumerate(self._etq):
@@ -2665,27 +3956,30 @@ class Arquivos(QObject):
         # o espaço do disco do sistema (onde estão também as pastas da pessoa): a barra por baixo de "Este computador"
         uso, txt = uso_de(HOME)
         nav.append(dict(nome='Este computador', caminho='carinae:computador', icone='win:computador', nivel=0,
-                        grupo='computador', uso=uso, usoTexto=txt))
+                        grupo='computador', uso=uso, usoTexto=txt, usoCurto=curto_de(HOME)))
         for d in self._unidades(rapido=True):
             # as partições de um disco junto não aparecem sozinhas: aparece o disco junto
             if d['montado'] and not parte_de_junto(d.get('ponto')):
                 nav.append(dict(nome=d['nome'], caminho=d['ponto'], icone=d['icone'], nivel=1, grupo='computador',
-                                uso=round(d.get('usado') or 0, 2), usoTexto=d.get('texto') or ''))
+                                uso=round(d.get('usado') or 0, 2), usoTexto=d.get('texto') or '',
+                                usoCurto=curto_de(d['ponto']) if d.get('ponto') else ''))
         # os discos juntos (Juntar discos: várias partições como um só disco)
         for j in ler_juntos():
             if j.get('ponto') and os.path.ismount(j['ponto']):
                 uso, txt = uso_de(j['ponto'])
                 nav.append(dict(nome=j.get('nome') or 'Disco junto', caminho=j['ponto'], icone='win:disco', nivel=1,
-                                grupo='computador', uso=uso, usoTexto=txt))
+                                grupo='computador', uso=uso, usoTexto=txt, usoCurto=curto_de(j['ponto'])))
         nav.append(dict(nome='Rede', caminho='carinae:rede', icone='win:rede', nivel=0, grupo='rede'))
         for i, r in enumerate(self._redes):
             ponto = self._ponto_gvfs(r.get('url', ''))
             ligado = bool(ponto) and gvfs_ligado(ponto)
             uso, txt = self._uso_rede.get(ponto, (-1, '')) if ligado else (-1, '')
+            curto = self._uso_rede_curto.get(ponto, '') if ligado else ''
             if ligado and time.time() - self._uso_rede_t.get(ponto, 0) > 60:
                 self._medir_rede(ponto)
             nav.append(dict(nome=r.get('nome') or r['url'], caminho=ponto if ligado else '', icone='win:disco-rede',
-                            nivel=1, grupo='rede', rede=True, redeIndice=i, ligado=ligado, uso=uso, usoTexto=txt))
+                            nivel=1, grupo='rede', rede=True, redeIndice=i, ligado=ligado, uso=uso, usoTexto=txt,
+                            usoCurto=curto))
         return nav
 
     FIXADAS = os.path.join(HOME, '.config/carinaeos/arquivos-fixadas.json')
@@ -2774,13 +4068,15 @@ class Arquivos(QObject):
     @staticmethod
     def _icone_pagina(c):
         return {'carinae:inicio': 'win:inicio', 'carinae:computador': 'win:computador', 'carinae:rede': 'win:rede',
-                'carinae:galeria': 'win:galeria'}.get(c, 'system-search')
+                'carinae:galeria': 'win:galeria', 'carinae:entrada': 'win:entrada'}.get(c, 'system-search')
 
     @Property(str, notify=caminhoMudou)
     def titulo(self):
         c = self._caminho
         if c.startswith('carinae:'):
             return self.PAGINAS.get(c, c)
+        if os.path.abspath(c) == os.path.abspath(self.COFRE):
+            return 'Cofre'
         m = self.migalhas
         return m[-1]['nome'] if m else (os.path.basename(c) or c)
 
@@ -2814,6 +4110,12 @@ class Arquivos(QObject):
             return
         elif c == 'carinae:pesquisa':
             return
+        elif c == 'carinae:entrada':
+            self._itens = self._entrada_itens()
+            self._entrada_cache = (time.time(), len(self._itens))
+            self._pagina_dados = dict(fontes=[dict(nome=os.path.basename(p), caminho=p) for p in self._entrada_fontes()],
+                                      total=len(self._itens))
+            self._vigiar_entrada()
         self.paginaMudou.emit()
 
     def _recentes(self, maximo=24):
@@ -2844,6 +4146,364 @@ class Arquivos(QObject):
         except Exception:
             pass
         return saida
+
+    # ---- «O que mudou?»: o que é novo, alterado, apagado ou mudou de nome desde a última visita à pasta ------
+    @Property('QVariantMap', notify=mudou)
+    def mudancas(self):
+        return getattr(self, '_mudancas', {}) or {}
+
+    @Property(bool, notify=mudou)
+    def tempoLigado(self):
+        return tempo_ligado()
+
+    @Slot(bool)
+    def ligarTempo(self, sim):
+        os.makedirs(os.path.dirname(TEMPO_CFG), exist_ok=True)
+        with open(TEMPO_CFG, 'w', encoding='utf-8') as f:
+            f.write('sim\n' if sim else 'nao\n')
+        self._base_visita = None
+        self._so_mudancas = False
+        self._listar()
+        self._pedir_nav()
+        self.aviso.emit('«O que mudou» e Entrada ligados' if sim else '«O que mudou» e Entrada desligados')
+
+    @staticmethod
+    def _visita_ficheiro(pasta):
+        h = hashlib.sha1(pasta.encode('utf-8', 'surrogateescape')).hexdigest()
+        return os.path.join(DADOS_TEMPO, 'visitas', h + '.json')
+
+    def _retrato(self, pasta):
+        """{nome: [tamanho, mtime, inode, pasta]} dos itens visíveis; None se a pasta não se deve comparar."""
+        if not tempo_ligado() or ESCOLHER or pasta.startswith('carinae:') or e_rede(pasta):
+            return None
+        if pasta == '/' or any(pasta == s or pasta.startswith(s + '/') for s in TEMPO_SISTEMA):
+            return None
+        if any(p in TEMPO_IGNORAR or p.startswith('.') for p in pasta.split('/') if p):
+            return None             # pastas de compilação, caches e pastas ocultas: só ruído
+        try:
+            nomes = [n for n in os.listdir(pasta) if not n.startswith('.')]
+        except OSError:
+            return None
+        if len(nomes) > TEMPO_MAX:
+            return None
+        r = {}
+        for n in nomes:
+            try:
+                st = os.stat(os.path.join(pasta, n))
+            except OSError:
+                continue
+            pasta_ = os.path.isdir(os.path.join(pasta, n))
+            r[n] = [0 if pasta_ else st.st_size, st.st_mtime_ns, st.st_ino, pasta_]   # data ao nanossegundo
+        return r
+
+    def _gravar_visita(self, pasta, retrato):
+        if getattr(self, '_ultima_gravada', None) == (pasta, retrato):
+            return                  # nada mudou desde a última vez: não se escreve no disco
+        self._ultima_gravada = (pasta, retrato)
+        f = self._visita_ficheiro(pasta)
+        try:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            tmp = f + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as o:
+                json.dump(dict(pasta=pasta, quando=time.time(), itens=retrato), o, ensure_ascii=False)
+            os.replace(tmp, f)
+        except OSError:
+            pass
+
+    def _atualizar_mudancas(self, itens):
+        c = self._caminho
+        self._mudancas = {}
+        agora = self._retrato(c)
+        if agora is None:
+            self._base_visita = None
+            return itens
+        base = getattr(self, '_base_visita', None)
+        if base is None or base[0] != c:
+            # entrou agora nesta pasta: a base é o que lá estava da última vez que a viu
+            antes = None
+            try:
+                with open(self._visita_ficheiro(c), encoding='utf-8') as f:
+                    d = json.load(f)
+                if d.get('pasta') == c and isinstance(d.get('itens'), dict):
+                    antes = d['itens']
+                    self._base_quando = d.get('quando')     # a última vez que a pasta foi vista
+            except (OSError, ValueError):
+                pass
+            self._base_visita = base = (c, antes)
+            self._so_mudancas = False
+        self._gravar_visita(c, agora)
+        antes = base[1]
+        if antes is None:
+            return itens            # primeira visita: só fica guardado
+        novos, alterados, apagados, renomeados = comparar_retratos(antes, agora)
+        total = len(novos) + len(alterados) + len(apagados) + len(renomeados)
+        if not total:
+            return itens
+        partes = []
+        if novos:
+            partes.append(_plural(len(novos), 'novo', 'novos'))
+        if alterados:
+            partes.append(_plural(len(alterados), 'alterado', 'alterados'))
+        if apagados:
+            partes.append(_plural(len(apagados), 'saiu', 'saíram'))
+        if renomeados:
+            partes.append(_plural(len(renomeados), 'com outro nome', 'com outro nome'))
+        detalhe = []
+        if apagados:
+            detalhe.append('Saíram: ' + ', '.join(apagados[:4]) + ('…' if len(apagados) > 4 else ''))
+        if renomeados:
+            detalhe.append('Mudaram de nome: ' + ', '.join('%s → %s' % p for p in renomeados[:3])
+                           + ('…' if len(renomeados) > 3 else ''))
+        lista = self._detalhar_mudancas(c, base, novos, alterados, apagados, renomeados)
+        self._mudancas = dict(lista=lista, total=total, novos=len(novos), alterados=len(alterados), apagados=len(apagados),
+                              renomeados=len(renomeados), texto='Desde a última visita: ' + ', '.join(partes),
+                              detalhe='  ·  '.join(detalhe), soMudancas=bool(getattr(self, '_so_mudancas', False)))
+        marca_ = {n: 'novo' for n in novos}
+        marca_.update({n: 'alterado' for n in alterados})
+        marca_.update({novo: 'renomeado' for _, novo in renomeados})
+        for it in itens:
+            it['mudanca'] = marca_.get(it['nome'], '')
+        if getattr(self, '_so_mudancas', False):
+            itens = [it for it in itens if it['mudanca']]
+        return itens
+
+    def _detalhar_mudancas(self, pasta, base, novos, alterados, apagados, renomeados):
+        """[dict(nome, tipo, texto, quando)]: para onde foi / de onde veio cada um (pelo registo de movimentos do
+        Documentos); o que não passou pelo Documentos diz só quando mudou."""
+        movs = movimentos_ler()
+        real = os.path.realpath(pasta)
+        desde = getattr(self, '_base_quando', None)
+        def mov(cond):
+            for m in movs:                       # o mais recente primeiro
+                try:
+                    if cond(m):
+                        return m
+                except Exception:
+                    continue
+            return None
+        def quando_ficheiro(n):
+            try:
+                st = os.stat(os.path.join(pasta, n))
+                return max(st.st_mtime, st.st_ctime)
+            except OSError:
+                return 0
+        r = []
+        for n in apagados:
+            m = mov(lambda m: os.path.realpath(m.get('de', '')) == real and m.get('nome_antes') == n)
+            if m and m.get('para'):
+                r.append(dict(nome=n, tipo='saiu', quando=m['quando'],
+                              texto='%s para %s, %s' % ('Transferido' if m.get('acao') == 'Transferido' else m.get('acao', 'Saiu'),
+                                                        _lugar_amigavel(m['para']), _quando_txt(m['quando']))))
+            elif m:
+                r.append(dict(nome=n, tipo='saiu', quando=m['quando'],
+                              texto='%s, %s' % (m.get('acao', 'Apagado'), _quando_txt(m['quando']))))
+            else:
+                r.append(dict(nome=n, tipo='saiu', quando=0,
+                              texto='Saiu desta pasta (não foi pelo Documentos)' + (', depois de %s' % _quando_txt(desde) if desde else '')))
+        for n in novos:
+            m = mov(lambda m: os.path.realpath(m.get('para', '')) == real and m.get('nome') == n)
+            if m:
+                r.append(dict(nome=n, tipo='novo', quando=m['quando'],
+                              texto='%s de %s, %s' % ('Veio' if m.get('acao') == 'Transferido' else 'Copiado', _lugar_amigavel(m['de']),
+                                                      _quando_txt(m['quando']))))
+            else:
+                q = quando_ficheiro(n)
+                r.append(dict(nome=n, tipo='novo', quando=q, texto='Chegou, ' + _quando_txt(q) if q else 'Chegou'))
+        for n in alterados:
+            q = quando_ficheiro(n)
+            r.append(dict(nome=n, tipo='alterado', quando=q, texto='Alterado, ' + _quando_txt(q) if q else 'Alterado'))
+        for velho, novo in renomeados:
+            r.append(dict(nome=novo, tipo='renomeado', quando=quando_ficheiro(novo), texto='Antes chamava-se «%s»' % velho))
+        r.sort(key=lambda x: -(x['quando'] or 0))
+        return r[:200]
+
+    @Slot()
+    def marcarVisto(self):
+        c = self._caminho
+        agora = self._retrato(c)
+        if agora is not None:
+            self._base_visita = (c, agora)
+            self._base_quando = time.time()
+            self._gravar_visita(c, agora)
+        self._so_mudancas = False
+        self._listar()
+
+    @Slot(bool)
+    def mostrarSoMudancas(self, sim):
+        self._so_mudancas = bool(sim)
+        self._selecao = []
+        self._listar()
+
+    # ---- Entrada: o que chegou (Transferências e Capturas de tela) e ainda não foi arrumado -------------
+    ENTRADA_F = os.path.join(DADOS_TEMPO, 'entrada.json')
+
+    def _entrada_fontes(self):
+        fontes = [f['caminho'] for f in self.pastas_utilizador() if f['icone'] == 'win:pasta-transferencias']
+        imagens = next((f['caminho'] for f in self.pastas_utilizador() if f['icone'] == 'win:pasta-imagens'),
+                       os.path.join(HOME, 'Imagens'))
+        for n in ('Capturas de tela', 'Capturas de ecrã', 'Screenshots'):
+            p = os.path.join(imagens, n)
+            if os.path.isdir(p) and p not in fontes:
+                fontes.append(p)
+        return fontes
+
+    def _entrada_estado(self):
+        try:
+            with open(self.ENTRADA_F, encoding='utf-8') as f:
+                d = json.load(f)
+            if isinstance(d.get('feitos'), dict) and d.get('desde'):
+                return d
+        except (OSError, ValueError):
+            pass
+        d = dict(desde=time.time() - ENTRADA_DIAS * 86400, feitos={})
+        self._entrada_gravar(d)
+        return d
+
+    def _entrada_gravar(self, d):
+        try:
+            os.makedirs(os.path.dirname(self.ENTRADA_F), exist_ok=True)
+            tmp = self.ENTRADA_F + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as o:
+                json.dump(d, o, ensure_ascii=False)
+            os.replace(tmp, self.ENTRADA_F)
+        except OSError:
+            pass
+
+    def _entrada_itens(self, so_contar=False):
+        if not tempo_ligado():
+            return []
+        d = self._entrada_estado()
+        desde, feitos = d['desde'], d['feitos']
+        achados = []
+        for fonte in self._entrada_fontes():
+            try:
+                nomes = os.listdir(fonte)
+            except OSError:
+                continue
+            for n in nomes:
+                if n.startswith('.') or n.lower().endswith(PARCIAIS):
+                    continue
+                p = os.path.join(fonte, n)
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                if os.path.isdir(p):
+                    continue
+                chegou = max(st.st_mtime, st.st_ctime)
+                if chegou < desde or feitos.get(p) == int(st.st_mtime):
+                    continue
+                achados.append((chegou, p))
+        achados.sort(reverse=True)
+        if so_contar:
+            return achados
+        itens = []
+        for _, p in achados[:500]:
+            try:
+                it = self._fazer_item(p)
+            except Exception:
+                continue
+            it['mudanca'] = 'novo'
+            itens.append(it)
+        return itens
+
+    def _entrada_destino(self):
+        """onde fica o que se envia para a Entrada: a pasta das Transferências (a primeira fonte)"""
+        f = [p for p in self._entrada_fontes() if os.path.isdir(p)]
+        return f[0] if f else ''
+
+    def _entrada_reabrir(self, origens, pasta):
+        """o que se manda para a Entrada tem de aparecer lá, mesmo que antes tenha sido marcado «Feito»"""
+        try:
+            d = self._entrada_estado()
+            mudou = False
+            for o in origens:
+                alvo = os.path.join(pasta, os.path.basename(o.rstrip('/')))
+                if d['feitos'].pop(alvo, None) is not None:
+                    mudou = True
+            if mudou:
+                self._entrada_gravar(d)
+            self._entrada_cache = None
+        except Exception:
+            pass
+
+    def _entrada_contagem(self):
+        """para a barra lateral: no máximo uma contagem a cada 5 s (a barra refaz-se a cada clique)"""
+        agora = time.time()
+        cache = getattr(self, '_entrada_cache', None)
+        if cache and agora - cache[0] < 5:
+            return cache[1]
+        try:
+            n = len(self._entrada_itens(so_contar=True))
+        except Exception:
+            n = 0
+        self._entrada_cache = (agora, n)
+        return n
+
+    def _vigiar_entrada(self):
+        antigos = self._vigia.directories() + self._vigia.files()
+        if antigos:
+            self._vigia.removePaths(antigos)
+        fontes = [p for p in self._entrada_fontes() if os.path.isdir(p)]
+        if fontes:
+            self._vigia.addPaths(fontes)
+
+    @Slot('QVariantList')
+    def entradaFeito(self, caminhos):
+        """Tira da Entrada sem apagar nada (se o ficheiro mudar outra vez, volta a aparecer)."""
+        d = self._entrada_estado()
+        n = 0
+        feitos = []
+        for p in caminhos or []:
+            try:
+                d['feitos'][p] = int(os.stat(p).st_mtime)
+                n += 1
+                feitos.append(dict(nome=os.path.basename(p), de=_lugar_amigavel(os.path.dirname(p)),
+                                   para=_lugar_amigavel(os.path.dirname(p)), caminho=p, acao='Feito (ficou onde estava)'))
+            except OSError:
+                pass
+        entrada_historico_juntar(feitos)
+        # não deixar a lista crescer para sempre: esquecer o que já não existe
+        d['feitos'] = {p: m for p, m in d['feitos'].items() if os.path.exists(p)}
+        self._entrada_gravar(d)
+        self._entrada_cache = None
+        self._selecao = []
+        self._listar()
+        self._pedir_nav()
+        if n:
+            self.aviso.emit('%s fora da Entrada (nada foi apagado)' % _plural(n, 'ficheiro', 'ficheiros'))
+
+    @Property('QVariantList', notify=mudou)
+    def entradaHistorico(self):
+        """o histórico da Entrada, os mais recentes primeiro (os últimos 300 para a lista)"""
+        r = []
+        for h in entrada_historico_ler()[:300]:
+            try:
+                q = time.localtime(float(h.get('quando', 0)))
+            except (TypeError, ValueError):
+                continue
+            c = h.get('caminho') or ''
+            r.append(dict(data=time.strftime('%d/%m/%Y', q), hora=time.strftime('%H:%M', q), nome=h.get('nome', ''),
+                          de=h.get('de', ''), para=h.get('para', ''), acao=h.get('acao', ''), caminho=c,
+                          existe=bool(c) and os.path.exists(c)))
+        return r
+
+    @Slot()
+    def limparHistoricoEntrada(self):
+        with _hist_trinco:
+            try:
+                os.remove(ENTRADA_HIST)
+            except OSError:
+                pass
+        self.mudou.emit()
+
+    @Slot()
+    def entradaFeitoSelecao(self):
+        self.entradaFeito([self._itens[i]['caminho'] for i in self._selecao if 0 <= i < len(self._itens)])
+
+    @Slot()
+    def entradaTudoFeito(self):
+        self.entradaFeito([it['caminho'] for it in self._itens])
 
     def _carregar_galeria(self):
         """Todas as fotos e vídeos de Imagens e Vídeos (as mais novas primeiro), como a Galeria do Windows."""
@@ -3255,6 +4915,18 @@ class Arquivos(QObject):
             self._detalhes_de(cam)
 
     def _detalhes_de(self, cam):
+        if e_rede(cam):
+            threading.Thread(target=self._detalhes_ler, args=(cam,), daemon=True).start()
+        else:
+            self._detalhes_ler(cam)
+
+    def _dar_detalhes(self, d):
+        if threading.current_thread() is threading.main_thread():
+            self.detalhesProntos.emit(d)
+        else:
+            QMetaObject.invokeMethod(self, '_fimDetalhes', Qt.QueuedConnection, Q_ARG(str, json.dumps(d)))
+
+    def _detalhes_ler(self, cam):
         try:
             st = os.stat(cam)
         except OSError:
@@ -3273,6 +4945,12 @@ class Arquivos(QObject):
                  acedido=time.strftime('%d/%m/%Y, %H:%M', time.localtime(st.st_atime)),
                  permissoes=oct(st.st_mode & 0o777)[2:], dono=dono,
                  somenteLeitura=not os.access(cam, os.W_OK), oculto=os.path.basename(cam).startswith('.'))
+        # o Passaporte: de onde veio (o Chrome e o Firefox gravam o endereço no próprio ficheiro)
+        for chave, campo in (('user.xdg.origin.url', 'origem'), ('user.xdg.referrer.url', 'origemPagina')):
+            try:
+                d[campo] = os.getxattr(cam, chave).decode('utf-8', 'replace')
+            except (OSError, AttributeError):
+                pass
         if pasta and os.path.ismount(cam):
             # um disco (ou um disco junto): o espaço vem do próprio disco, sem contar ficheiro a ficheiro
             fs, dev = '', ''
@@ -3301,9 +4979,9 @@ class Arquivos(QObject):
                          sistema='MergerFS')
             else:
                 d.update(tipo='Disco', sistema=(fs + ('  ·  ' + dev if dev.startswith('/dev/') else '')).strip())
-            self.detalhesProntos.emit(d)
+            self._dar_detalhes(d)
             return
-        self.detalhesProntos.emit(d)
+        self._dar_detalhes(d)
         if pasta:
             def contar():
                 total = n_f = n_p = 0
@@ -3332,6 +5010,18 @@ class Arquivos(QObject):
         base, ext, conteudo = {'texto': ('Novo documento de texto', '.txt', b''),
                                'markdown': ('Novo documento', '.md', b''),
                                'script': ('Novo script', '.sh', b'#!/bin/sh\n')}.get(tipo, ('Novo ficheiro', '', b''))
+        if e_rede(self._caminho):
+            def fazer(d):
+                with open(d, 'xb') as f:
+                    f.write(conteudo)
+                if tipo == 'script':
+                    try:
+                        os.chmod(d, 0o755)
+                    except OSError:
+                        pass                # há partilhas sem permissões de execução
+            self._criar_rede(itertools.chain([base + ext], ('%s (%d)%s' % (base, n, ext) for n in itertools.count(2))),
+                             fazer, True, 'Não consegui criar')
+            return
         destino = os.path.join(self._caminho, base + ext)
         n = 1
         while os.path.exists(destino):
@@ -3350,8 +5040,15 @@ class Arquivos(QObject):
 
     pedeRenomear = Signal()
 
+    def _nova_pasta_rede(self, renomear):
+        self._criar_rede(itertools.chain(['Nova pasta'], ('Nova pasta %d' % n for n in itertools.count(2))),
+                         os.mkdir, renomear, 'Não consegui criar a pasta')
+
     @Slot()
     def novaPastaRenomear(self):
+        if e_rede(self._caminho):
+            self._nova_pasta_rede(True)
+            return
         antes = set(i['nome'] for i in self._itens)
         self.novaPasta()
         for i, it in enumerate(self._itens):
@@ -3360,6 +5057,12 @@ class Arquivos(QObject):
                 self.mudou.emit()
                 self.pedeRenomear.emit()
                 return
+
+    @Slot(result='QVariantList')
+    def ficheirosSelecionados(self):
+        """Para o «Entregar por QR»: os ficheiros da seleção (as pastas ficam de fora)."""
+        return [self._itens[i]['caminho'] for i in self._selecao
+                if 0 <= i < len(self._itens) and not self._itens[i]['pasta']]
 
     @Slot()
     def copiarCaminho(self):
@@ -3373,11 +5076,11 @@ class Arquivos(QObject):
         if not sel or self._caminho.startswith('carinae:'):
             return
         nome = (os.path.splitext(os.path.basename(sel[0]))[0] if len(sel) == 1 else os.path.basename(self._caminho)) + '.zip'
-        destino = self._destino_livre(nome)
         pasta_base = self._caminho
 
         def trabalhar():
             import zipfile
+            destino = self._destino_livre(nome, pasta_base)
             ficheiros = []
             for s in sel:
                 if os.path.isdir(s):
@@ -3398,7 +5101,7 @@ class Arquivos(QObject):
                 erro = str(e)
             QMetaObject.invokeMethod(self, '_fimOperacao', Qt.QueuedConnection, Q_ARG(str, erro))
 
-        self._comecar_op('A comprimir para %s' % os.path.basename(destino))
+        self._comecar_op('A comprimir para %s' % nome)
         threading.Thread(target=trabalhar, daemon=True).start()
 
     @Slot()
@@ -3421,11 +5124,12 @@ class Arquivos(QObject):
             if base.lower().endswith(ext):
                 base = base[:-len(ext)]
                 break
-        destino = self._destino_livre(base)
+        pasta_base = self._caminho
 
         def trabalhar():
             erro = ''
             try:
+                destino = self._destino_livre(base, pasta_base)
                 if orig.lower().endswith(('.7z', '.rar')):
                     ferramenta = shutil.which('7z') or shutil.which('7zz') or shutil.which('unrar')
                     if not ferramenta:
@@ -3534,6 +5238,12 @@ class Arquivos(QObject):
                         pass
             return t
 
+        try:   # o que sai das pastas da Entrada fica registado (de onde veio, para onde foi, quando)
+            fontes_entrada = {os.path.realpath(f) for f in self._entrada_fontes()} if tempo_ligado() else set()
+        except Exception:
+            fontes_entrada = set()
+        chegados = []
+
         def trabalhar():
             erro = ''
             try:
@@ -3544,15 +5254,40 @@ class Arquivos(QObject):
                     if os.path.islink(o):
                         os.symlink(os.readlink(o), d)
                         return
-                    with open(o, 'rb') as fo, open(d, 'wb') as fd:
-                        while True:
-                            bloco = fo.read(4 * 1024 * 1024)
-                            if not bloco:
-                                break
-                            fd.write(bloco)
-                            feito[0] += len(bloco)
-                            self._marcar_op('', feito[0], total, os.path.basename(o))
-                    shutil.copystat(o, d)
+                    # 17/12: escreve num nome provisório e só no fim fica com o nome certo: se a rede cair ou a
+                    # janela fechar a meio, nunca sobra um ficheiro incompleto que pareça bom
+                    meio = os.path.join(os.path.dirname(d), '.carinae-%s.parcial' % os.urandom(4).hex())
+                    try:
+                        escrito = 0
+                        with open(o, 'rb') as fo, open(meio, 'wb') as fd:
+                            while True:
+                                bloco = fo.read(4 * 1024 * 1024)
+                                if not bloco:
+                                    break
+                                fd.write(bloco)
+                                escrito += len(bloco)
+                                feito[0] += len(bloco)
+                                self._marcar_op('', feito[0], total, os.path.basename(o))
+                            if e_rede(d):
+                                fd.flush()
+                                try:
+                                    os.fsync(fd.fileno())
+                                except OSError as e:
+                                    if e.errno not in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP):
+                                        raise
+                        if os.stat(meio).st_size != escrito:
+                            raise OSError(errno.EIO, 'a cópia de %s ficou incompleta' % os.path.basename(o))
+                        try:
+                            shutil.copystat(o, meio)
+                        except OSError:
+                            pass            # há partilhas que não guardam datas nem permissões
+                        os.rename(meio, d)
+                    except BaseException:
+                        try:
+                            os.unlink(meio)
+                        except OSError:
+                            pass
+                        raise
 
                 for o in origens:
                     nome = os.path.basename(o.rstrip('/'))
@@ -3565,6 +5300,7 @@ class Arquivos(QObject):
                         try:
                             os.rename(o, d)             # mesmo disco: instantâneo
                             feito[0] += tamanho(d)
+                            chegados.append((o, d))
                             continue
                         except OSError:
                             pass
@@ -3577,40 +5313,127 @@ class Arquivos(QObject):
                             shutil.rmtree(o)
                         else:
                             os.remove(o)
+                    chegados.append((o, d))
             except Exception as e:
                 erro = getattr(e, 'strerror', None) or str(e)
+            try:
+                registos = [dict(nome=os.path.basename(d), de=_lugar_amigavel(os.path.dirname(o)),
+                                 para=_lugar_amigavel(os.path.dirname(d)), caminho=d,
+                                 acao='Transferido' if cortar else 'Copiado')
+                            for o, d in chegados if os.path.realpath(os.path.dirname(o.rstrip('/'))) in fontes_entrada]
+                entrada_historico_juntar(registos)
+                movimentos_juntar([dict(nome=os.path.basename(d), nome_antes=os.path.basename(o.rstrip('/')),
+                                        de=os.path.dirname(o.rstrip('/')), para=os.path.dirname(d),
+                                        acao='Transferido' if cortar else 'Copiado') for o, d in chegados])
+                depurar('fim de %s: %d de %d chegaram%s' % ('transferir' if cortar else 'copiar', len(chegados), len(origens),
+                                                          ('; erro: ' + erro) if erro else ''))
+            except Exception as e:
+                print('documentos: histórico da Entrada: %s' % e, file=sys.stderr)
             QMetaObject.invokeMethod(self, '_fimOperacao', Qt.QueuedConnection, Q_ARG(str, erro))
 
         n = len(origens)
         self._comecar_op(('A mover' if cortar else 'A copiar') + (' %d itens' % n if n > 1 else ' ' + os.path.basename(origens[0])))
         threading.Thread(target=trabalhar, daemon=True).start()
 
+    def _largar(self, origens, mover, pasta):
+        """Como no Windows: largar na pasta onde o ficheiro já está não faz nada (antes fazia "nome - Cópia");
+        vindo de outro programa (a área de trabalho, por exemplo) no mesmo disco move, de outro disco copia."""
+        p = verdadeiro(pasta)
+        origens = [o for o in origens if verdadeiro(os.path.dirname(o.rstrip('/'))) != p]
+        if not origens:
+            return
+        if mover:
+            self._colar_fundo(origens, True, pasta)
+            return
+        try:
+            disco = disco_de(os.path.join(pasta, ''))
+        except OSError:
+            disco = None
+        tudo_aqui = disco is not None and all(disco_de(o) == disco for o in origens)
+        self._colar_fundo(origens, tudo_aqui, pasta)        # uma operação só (misturado: copia tudo)
+
     @Slot(str, bool)
     def largarAqui(self, urls, mover):
         """Arrastar ficheiros (de outra janela ou de outro programa) para esta pasta."""
         origens = [QUrl(u).toLocalFile() for u in urls.split('\n') if u.startswith('file://')]
-        origens = [o for o in origens if o and os.path.exists(o)]
+        origens = [o for o in origens if existe(o)]
+        if origens and self._caminho == 'carinae:entrada':
+            pasta = self._entrada_destino()             # largar na Entrada: vai para as Transferências
+            if pasta:
+                self._entrada_reabrir(origens, pasta)
+                self._largar(origens, mover, pasta)
+            return
         if origens and not self._caminho.startswith('carinae:'):
-            self._colar_fundo(origens, mover, self._caminho)
+            self._largar(origens, mover, self._caminho)
 
     @Slot(int, str, bool)
     def largarEm(self, indice, urls, mover):
         if not (0 <= indice < len(self._itens)) or not self._itens[indice]['pasta']:
             return
         origens = [QUrl(u).toLocalFile() for u in urls.split('\n') if u.startswith('file://')]
-        origens = [o for o in origens if o and os.path.exists(o) and o != self._itens[indice]['caminho']]
+        origens = [o for o in origens if existe(o) and o != self._itens[indice]['caminho']]
         if origens:
-            self._colar_fundo(origens, mover, self._itens[indice]['caminho'])
+            self._largar(origens, mover, self._itens[indice]['caminho'])
 
     @Slot(str, str, bool)
     def largarPara(self, pasta, urls, mover):
         """Largar ficheiros numa pasta do painel de navegação ou num mosaico."""
-        if not pasta or pasta.startswith('carinae:') or not os.path.isdir(pasta):
+        if not pasta or pasta.startswith('carinae:') or not e_pasta(pasta):
             return
         origens = [QUrl(u).toLocalFile() for u in urls.split('\n') if u.startswith('file://')]
-        origens = [o for o in origens if o and os.path.exists(o) and os.path.dirname(o.rstrip('/')) != pasta.rstrip('/')]
+        origens = [o for o in origens if existe(o) and os.path.dirname(o.rstrip('/')) != pasta.rstrip('/')]
         if origens:
-            self._colar_fundo(origens, mover, pasta)
+            self._largar(origens, mover, pasta)
+
+    @Slot(str)
+    def criarPastaCom(self, nome):
+        """Nova pasta com o nome dado (o segundo painel); se já existir, "nome (2)"."""
+        nome = (nome or '').strip()
+        if not nome or '/' in nome or self._caminho.startswith('carinae:'):
+            return
+        if e_rede(self._caminho):
+            self._criar_rede(itertools.chain([nome], ('%s (%d)' % (nome, i) for i in itertools.count(2))), os.mkdir, False,
+                             'Não consegui criar a pasta')
+            return
+        p, n = os.path.join(self._caminho, nome), 2
+        while os.path.exists(p):
+            p, n = os.path.join(self._caminho, '%s (%d)' % (nome, n)), n + 1
+        try:
+            os.mkdir(p)
+        except OSError as e:
+            self.aviso.emit('Não consegui criar a pasta: %s' % (e.strerror or e))
+            return
+        self.recarregar()
+
+    @Slot(str, bool)
+    def enviarSelecaoPara(self, pasta, mover):
+        """Dois painéis: copiar (ou mover) o que está escolhido para a pasta do outro lado."""
+        depurar('botão %s: de "%s" (seleção %s de %d itens) para "%s"' % ('Transferir' if mover else 'Copiar',
+                self._caminho, list(self._selecao), len(self._itens), pasta))
+        if pasta == 'carinae:entrada':
+            pasta = self._entrada_destino()
+            depurar('  a Entrada recebe na pasta: %s' % pasta)
+            if pasta:
+                self._entrada_reabrir([self._itens[i]['caminho'] for i in self._selecao if 0 <= i < len(self._itens)], pasta)
+        if not pasta or pasta.startswith('carinae:') or not e_pasta(pasta):
+            depurar('  parou: o destino não é uma pasta')
+            return
+        p = verdadeiro(pasta)
+        origens = [self._itens[i]['caminho'] for i in self._selecao if 0 <= i < len(self._itens)]
+        origens = [o for o in origens if verdadeiro(os.path.dirname(o.rstrip('/'))) != p]
+        depurar('  origens: %s' % origens)
+        if origens:
+            self._colar_fundo(origens, bool(mover), pasta)
+        else:
+            self.aviso.emit('Nada para enviar: escolha primeiro um ficheiro deste lado')
+
+    @Slot(str)
+    def registarDepuracao(self, texto):
+        depurar(texto)
+
+    @Slot(str)
+    def avisar(self, texto):
+        self.aviso.emit(texto)
 
     @Slot()
     def abrirNovaJanela(self):
@@ -3662,12 +5485,13 @@ def religar_partilhas():
     except Exception:
         time.sleep(10)
     for r in redes:
-        for tentativa in range(4):
+        for tentativa in range(12):       # 16/12: até ~2 min (antes 4 x 8 s não chegava ao arrancar)
             ok, erro = Arquivos._montar_gio(r['url'], r.get('utilizador', ''), '', r.get('dominio', ''))
             baixo = (erro or '').lower()
-            if ok or not any(t in baixo for t in ('alcance', 'unreachable', 'timed out', 'tempo', 'resolve', 'host')):
+            if ok or not any(t in baixo for t in ('alcance', 'unreachable', 'timed out', 'tempo', 'resolve', 'host',
+                                                  'rota', 'route', 'refused', 'recusad')):
                 break
-            time.sleep(8)       # rede ainda a subir: tenta outra vez
+            time.sleep(10)       # rede ainda a subir: tenta outra vez
         print('%s: %s' % (r['url'], 'ligada' if ok else erro))
     return 0
 
@@ -3737,6 +5561,119 @@ def _vigia_presa(app):
     app._vigia = t
 
 
+class VigiaCofre(QObject):
+    """Com o Cofre aberto, de 3 em 3 s: fecha-o sozinho quando passa o tempo escolhido, quando o ecrã é bloqueado
+    ou quando o computador vai suspender (o logind espera por nós uns segundos: inibidor "delay")."""
+    BLOQUEIOS = {'carinae-bloqueio-wl', 'carinae-bloqueio', 'i3lock', 'xsecurelock', 'swaylock'}
+
+    def __init__(self, arq):
+        super().__init__()
+        self.arq = arq
+        self.inibidor = None
+        self.relogios = None
+        self.uid = os.getuid()
+        self.marca = os.path.join(os.environ.get('XDG_RUNTIME_DIR', '/run/user/%d' % self.uid), 'carinaeos-bloqueado')
+        self.t = QTimer(self)
+        self.t.timeout.connect(self.ver)
+        self.t.start(3000)
+        try:
+            from PySide6.QtDBus import QDBusConnection
+            from PySide6.QtCore import SLOT
+            self.dbus_ok = QDBusConnection.systemBus().connect(
+                'org.freedesktop.login1', '/org/freedesktop/login1', 'org.freedesktop.login1.Manager',
+                'PrepareForSleep', self, SLOT('dormir(bool)'))
+        except Exception as e:
+            self.dbus_ok = False
+            depurar('cofre: sem aviso de suspensão pelo logind (%s)' % e)
+
+    @staticmethod
+    def _relogios():
+        return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+
+    def _inibir(self, sim):
+        if sim and (self.inibidor is None or self.inibidor.poll() is not None) and shutil.which('systemd-inhibit'):
+            try:
+                self.inibidor = subprocess.Popen(
+                    ['systemd-inhibit', '--what=sleep', '--mode=delay', '--who=Cofre do Documentos',
+                     '--why=Fechar e trancar o Cofre antes de suspender', 'sleep', 'infinity'],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                self.inibidor = None
+        elif not sim and self.inibidor is not None:
+            try:
+                self.inibidor.terminate(); self.inibidor.wait(3)
+            except Exception:
+                pass
+            self.inibidor = None
+
+    def ecra_bloqueado(self):
+        if os.path.exists(self.marca):
+            return True
+        try:
+            pids = [p for p in os.listdir('/proc') if p.isdigit()]
+        except OSError:
+            return False
+        for p in pids:
+            try:
+                if os.stat('/proc/' + p).st_uid != self.uid:
+                    continue
+                with open('/proc/%s/cmdline' % p, 'rb') as f:
+                    a = f.read(4096).split(b'\0')
+            except OSError:
+                continue
+            nomes = {os.path.basename(x.decode(errors='ignore')) for x in a[:2] if x}
+            if nomes & self.BLOQUEIOS:
+                return True
+        return False
+
+    @Slot()
+    def ver(self):
+        if not COFRE_SESSAO['aberto']:
+            self._inibir(False)
+            self.relogios = None
+            return
+        self._inibir(True)
+        r = self._relogios()
+        if self.relogios is not None and r - self.relogios > 5:       # o relógio "de parede" andou sem nós: suspendeu
+            self.relogios = r
+            self.arq.cofre_fechar_sozinho('o computador suspendeu')
+            return
+        self.relogios = r
+        if self.ecra_bloqueado():
+            self.arq.cofre_fechar_sozinho('ecrã bloqueado')
+            return
+        c = cofre_conf_ler()
+        if c['fecharSozinho'] and COFRE_SESSAO['desde'] and time.time() - COFRE_SESSAO['desde'] >= c['minutos'] * 60:
+            self.arq.cofre_fechar_sozinho('%s' % ('1 h' if c['minutos'] == 60 else '%d min' % c['minutos']))
+
+    @Slot(bool)
+    def dormir(self, vai):
+        if vai and COFRE_SESSAO['aberto']:
+            # fecha e só depois larga o inibidor (o logind espera no máximo uns 5 s)
+            self.arq.cofre_fechar_sozinho('o computador vai suspender', depois=lambda: self._inibir(False))
+
+    def parar(self):
+        self._inibir(False)
+
+
+class Paineis(QObject):
+    """Os dois painéis do aspeto Carinae: o segundo é outro Arquivos, criado só quando se liga
+    (até lá não gasta nada)."""
+
+    def __init__(self):
+        super().__init__()
+        self._b = None
+
+    @Slot(str, result=QObject)
+    def criar(self, caminho):
+        if self._b is None:
+            self._b = Arquivos()
+            self._b.setParent(self)
+        c = caminho if caminho and not caminho.startswith('carinae:') and e_pasta(caminho) else HOME
+        self._b.entrar(c)
+        return self._b
+
+
 def main():
     if '--religar' in sys.argv:
         return religar_partilhas()
@@ -3782,9 +5719,30 @@ def main():
     QGuiApplication.clipboard().dataChanged.connect(arquivos.areaMudou)
     motor.addImageProvider('miniaturas', Miniaturas())
     motor.rootContext().setContextProperty('arquivos', arquivos)
+    paineis = Paineis()
+    motor.rootContext().setContextProperty('paineis', paineis)
+    # «Entregar por QR» (entregar.py, ao lado deste ficheiro): o telemóvel descarrega daqui pela rede de casa
+    entrega = None
+    try:
+        if AQUI not in sys.path:
+            sys.path.insert(0, AQUI)
+        from entregar import Entrega
+        entrega = Entrega()
+        app.aboutToQuit.connect(entrega.parar)
+        app._entrega = entrega
+    except Exception as e:
+        print('Entregar por QR indisponível: %s' % e, file=sys.stderr)
+    motor.rootContext().setContextProperty('entrega', entrega)
 
     qml = os.path.join(AQUI, 'Finder.qml')
-    if ESTILO == 'finder' and os.path.isfile(qml):
+    novo = os.path.join(AQUI, 'Carinae.qml')
+    if ESTILO == 'carinae' and os.path.isfile(novo):
+        motor.load(novo)
+        if not motor.rootObjects():
+            print('Carinae.qml não carregou; a usar o Finder.qml', file=sys.stderr)
+            marca('Carinae.qml não carregou')
+            motor.load(qml)
+    elif ESTILO == 'finder' and os.path.isfile(qml):
         motor.load(qml)
         if not motor.rootObjects():
             # se o novo aspeto falhar (Qt antigo, ficheiro estragado), abre-se o de antes
@@ -3813,7 +5771,10 @@ def main():
                 pasta = ''
         if not os.path.isdir(pasta) or e_rede(pasta):
             pasta = HOME
-    if especial:
+    if especial == 'carinae:cofre':           # (Configurações → Cadeado → Cofre do Documentos)
+        arquivos.entrar('carinae:inicio')
+        arquivos.abrirCofre()
+    elif especial:
         arquivos.entrar(especial)
     if pasta:
         arquivos.entrar(pasta)
@@ -3821,6 +5782,10 @@ def main():
             arquivos.selecionarPorNome(ficheiro)
 
     marca('pronto (pasta inicial lida)')
+    app.aboutToQuit.connect(arquivos.ao_sair)     # o Cofre aberto fecha e tranca tudo antes de sair
+    vigia_cofre = VigiaCofre(arquivos)            # fechar sozinho: tempo, ecrã bloqueado, suspensão
+    app._vigia_cofre = vigia_cofre
+    app.aboutToQuit.connect(vigia_cofre.parar)
     r = app.exec()
     marca('fechou (%d)' % r)
     try:

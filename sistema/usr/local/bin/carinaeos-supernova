@@ -1,0 +1,3 @@
+#!/bin/sh
+# 17/12: a Supernova passou para as Configurações; quem ainda a chamar abre a página Aparência.
+exec carinaeos-configuracoes aparencia

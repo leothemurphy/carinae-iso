@@ -137,7 +137,7 @@ Item {
         anchors.centerIn: parent
         width: ef.width * 1.55; height: ef.width * 0.46
         rotation: -24
-        property real angulo: 0
+        property real angulo          // (o valor vem só da animação)
         NumberAnimation on angulo {
             running: orbita.visible
             from: 0; to: 360; duration: 1700; loops: Animation.Infinite

@@ -1,0 +1,43 @@
+#!/bin/sh
+# CarinaeOS — o telemóvel (S20) como terceira tela da Gravidade-wl. Liga-se SÓ pela rede (nunca por cabo).
+#   gravidade-tela-s20 [LxA] [escala] [cima|baixo|esquerda|direita] [MONITOR]   por omissão: em cima da Hisense
+#   (HDMI-A-2 ou HDMI-A-1, a que existir)
+#   gravidade-tela-s20 parar            fecha a tela do S20 (o wayvnc do Acesso remoto fica)
+# No telemóvel: bVNC ligado a IP-do-PC:5900.
+set -e
+
+if [ "$1" = "parar" ]; then
+    pkill -f 'wayvnc.*wayvnc-s20' 2>/dev/null || true
+    gravidade-wl --enviar tela-virtual-fechar || true
+    exit 0
+fi
+
+command -v wayvnc >/dev/null || { echo "falta o wayvnc: sudo apt install wayvnc" >&2; exit 1; }
+
+# o monitor onde a tela do S20 fica encostada. O nome vem da entrada da placa onde o cabo está ligado: a Hisense já
+# apareceu como HDMI-A-2 e como HDMI-A-1 (14/12: noutra entrada, o pedido falhava e o S20 ficava sem imagem).
+# Por isso tenta os dois e, se nenhum existir, abre a tela na mesma (sem a encostar a um monitor em particular).
+NOME=""
+for MON in ${4:-HDMI-A-2 HDMI-A-1} ""; do
+    if [ -n "$MON" ]; then
+        R=$(gravidade-wl --enviar tela-virtual "${1:-2400x1080}" "${2:-2}" "${3:-cima}" "$MON") || true
+    else
+        R=$(gravidade-wl --enviar tela-virtual "${1:-2400x1080}" "${2:-2}" "${3:-cima}") || true
+    fi
+    case "$R" in
+        ok\ *) NOME=$(echo "$R" | awk '{print $2}'); echo "tela do S20 encostada a ${MON:-(nenhum monitor em particular)}"; break ;;
+    esac
+done
+[ -n "$NOME" ] || { echo "a Gravidade-wl não criou a tela virtual (resposta: $R)" >&2; exit 1; }
+
+echo "tela $NOME pronta: no telemóvel, VNC em $(hostname -I | cut -d" " -f1):5900 (Ctrl+C aqui para parar)"
+trap 'gravidade-wl --enviar tela-virtual-fechar "$NOME" >/dev/null 2>&1' EXIT INT TERM
+# -S: um socket de controlo próprio, para não chocar com o wayvnc do Acesso remoto (se estiver ligado)
+# -r: desenha a seta do rato na imagem (a tela virtual não tem cursor de hardware)
+# -d: o telemóvel só mostra (um toque nele não puxa o rato do PC para lá); S20_TOQUE=1 para poder mexer pelo ecrã
+[ -n "$S20_TOQUE" ] && SEM_ENTRADA="" || SEM_ENTRADA="-d"
+# -g (13/12): a imagem vem pela placa gráfica (a Intel; a Gravidade-wl diz-lhe qual pelo ext-image-copy-capture).
+# Sem isto a Gravidade-wl copiava cada imagem pelo processador e ficava parada 20-55 ms (rato e menus engasgavam).
+# Para voltar ao modo sem placa: touch ~/.config/carinaeos/tela-s20-sem-gpu (e reiniciar a tela do S20).
+[ -e "$HOME/.config/carinaeos/tela-s20-sem-gpu" ] && GPU="" || GPU="-g"
+wayvnc $GPU $SEM_ENTRADA -r -S "${XDG_RUNTIME_DIR:-/tmp}/wayvnc-s20" -o "$NOME" 0.0.0.0 5900

@@ -1,5 +1,6 @@
 #!/usr/bin/python3
-# CarinaeOS - Comando (Ctrl+Espaco): uma barra para fazer tudo depressa, como o Raycast.
+# CarinaeOS - Nebulosa (Ctrl+Espaco; antes "Comando"): o centro do sistema — pede-se como a uma pessoa
+# ("limpar espaço", "o pc está lento", "sem internet") e responde com o estado e um botão que resolve.
 #   aplicativos, comandos do sistema, arquivos, historico da area de transferencia,
 #   contas, sites e pesquisa na web, com o estado do computador (CPU, memoria, disco,
 #   o que mais gasta) sempre a vista.
@@ -67,7 +68,8 @@ def correr(cmd):
 
 
 def kglobal(atalho):
-    return {'Overview': 'aurora --enviar lancador', 'Show Desktop': 'aurora --enviar mesa'}.get(atalho, 'true')
+    a = 'aurora-wl' if os.environ.get('WAYLAND_DISPLAY') and not os.environ.get('DISPLAY') else 'aurora'
+    return {'Overview': a + ' --enviar lancador', 'Show Desktop': a + ' --enviar mesa'}.get(atalho, 'true')
 
 
 def nome_tamanho(n):
@@ -108,7 +110,6 @@ COMANDOS = [
     ('Acesso remoto (SSH)', 'Central', 'network-server', 'carinaeos-central ssh', 'ssh remoto servidor'),
     ('Drivers e hardware', 'Central', 'preferences-system', 'carinaeos-central drivers', 'driver nvidia placa'),
     ('Central do CarinaeOS', 'Todas as ferramentas', 'carinaeos-central', 'carinaeos-central', 'ferramentas'),
-    ('Supernova', 'Personalizar o visual', 'carinaeos-supernova', 'carinaeos-supernova', 'tema visual dock'),
     ('Órbita', 'Loja de aplicativos', 'carinaeos-orbita', 'carinaeos-orbita', 'loja instalar store'),
     ('Manual do CarinaeOS', 'Ajuda e comandos', 'help-contents', 'carinaeos-manual', 'ajuda help guia'),
     ('Configurações', 'Wi-Fi, som, telas, aparência…', 'preferences-system', 'carinaeos-configuracoes', 'definicoes settings'),
@@ -437,16 +438,61 @@ class Comando(QObject):
             url = t if re.match(r'^https?://', t, re.I) else 'https://' + t
             r.append(self._item('Web', 'url', 'Abrir %s' % t, 'No navegador', 'internet-web-browser', url))
 
+        loja = AC.pedido_loja(t)
+        for x in loja:
+            r.append(self._item('Órbita', 'acao', x['titulo'], x['descricao'], x['icone'], x['id'],
+                                dict(botao=x['botao'], descricao=x['descricao'])))
+        for x in AC.pedido_trabalho(t):
+            r.append(self._item('O meu trabalho', 'acao', x['titulo'], x['descricao'], x['icone'], x['id'],
+                                dict(botao=x['botao'], descricao=x['descricao'])))
         for a in AC.reconhecer(t):
+            if loja and not a['id'].startswith('neb-'):
+                continue        # "baixar chrome" é instalar, não baixar o volume
+            if a['id'] == 'neb-recentes':
+                for p in AC.recentes():
+                    r.append(self._item('O que estava a fazer', 'arquivo', os.path.basename(p) or p, AC.onde(p),
+                                        'folder' if os.path.isdir(p) else self._icone_arquivo(p), p))
+                continue
+            if a['id'] == 'neb-clip':
+                r.append(self._item('Ligações', 'cmd', 'O que copiei', 'Tudo o que copiou com Ctrl+C', 'edit-paste',
+                                    '@clip'))
+                continue
+            if a['id'] == 'neb-ligacoes':
+                g = self._gen
+                lista = AC.ligacoes(lambda: self.arquivosProntos.emit(g, self._arquivos) if g == self._gen else None)
+                if lista is None:
+                    r.append(self._item('Ligações', 'acao', 'A procurar o telemóvel e os aparelhos…',
+                                        'KDE Connect e Bluetooth', 'smartphone', 'neb-ligacoes', dict(botao='Aguarde')))
+                for x in lista or []:
+                    r.append(self._item('Ligações', 'acao', x['titulo'], x['descricao'], x['icone'], x['id'],
+                                        dict(botao=x['botao'], descricao=x['descricao'])))
+                continue
+            if a['id'] == 'neb-verificar':
+                g = self._gen
+                lista = AC.verificar(lambda: self.arquivosProntos.emit(g, self._arquivos) if g == self._gen else None)
+                if lista is None:
+                    r.append(self._item('Verificar o computador', 'acao', 'A verificar o computador…',
+                                        'Disco, memória, temperatura, atualizações, serviços e internet — pode demorar um pouco',
+                                        'security-high', 'neb-verificar', dict(botao='Aguarde')))
+                for x in lista or []:
+                    r.append(self._item('Verificar o computador', 'acao', x['titulo'], x['descricao'], x['icone'],
+                                        x['id'], dict(botao=x['botao'], descricao=x['descricao'])))
+                continue
             valor = 0.0
             if a['controlo'] and a.get('ler'):
                 try:
                     valor = float(a['ler']())
                 except Exception:
                     valor = 0.0
-            r.append(self._item('Ações', 'acao', a['titulo'], 'Ação', a['icone'], a['id'],
+            desc = a['descricao']
+            if a.get('desc'):
+                try:
+                    desc = a['desc']()
+                except Exception:
+                    pass
+            r.append(self._item('Ações', 'acao', a['titulo'], desc if a['id'].startswith('neb-') and desc else 'Ação', a['icone'], a['id'],
                                 dict(botao=a['botao'], controlo=a['controlo'] or '', rotulo=a.get('rotulo', ''),
-                                     descricao=a['descricao'], valor=valor)))
+                                     descricao=desc, valor=valor)))
 
         for x in ext:
             r.append(self._de_ext(x))
@@ -485,6 +531,17 @@ class Comando(QObject):
 
         r.append(self._item('Web', 'web', t, 'Pesquisar com o DuckDuckGo • Navegador', 'search',
                             'https://duckduckgo.com/?q=' + __import__('urllib.parse').parse.quote(t)))
+        # (depois da pesquisa na web: o Enter continua a pesquisar, como antes)
+        # nada conhecido (nem app, nem ação, nem conta)? oferece guardar como nota ou criar um lembrete
+        if not any(x['grupo'] not in ('Arquivos', 'Web') or x['tipo'] == 'url' for x in r) and self._modo == '':
+            for x in AC.sugerir_nota(t):
+                r.append(self._item('O meu trabalho', 'acao', x['titulo'], x['descricao'], x['icone'], x['id'],
+                                    dict(botao=x['botao'], descricao=x['descricao'])))
+            if r and r[-1]['alvo'] == 'neb-nota-s':
+                r.append(self._item('O meu trabalho', 'ext', 'Criar lembrete: %s' % t,
+                                    'Escreva a hora a seguir (ex.: às 18h, amanhã às 9:30)', 'carinaeos-calendario',
+                                    'lembrar %s às ' % t, dict(descricao='completar', botao='Escolher a hora')))
+
         return r
 
     # ---- arquivos (Baloo; se nao houver indice, procura na pasta pessoal) ----------------------
@@ -651,10 +708,11 @@ class Comando(QObject):
         it = self._resultados[i]
         tipo, alvo = it['tipo'], it['alvo']
         if tipo == 'acao':
-            for a in AC.A:
+            for a in AC.A + list(AC.DIN.values()):
                 if a['id'] == alvo:
                     self._contar('acao:' + alvo)
                     a['fazer']()
+                    break
         elif tipo in ('tempo',):
             correr(['xdg-open', alvo])
         elif tipo == 'rapido':
@@ -861,7 +919,7 @@ def main():
     QQuickStyle.setStyle('Basic')
     app = QGuiApplication(sys.argv)
     app.setApplicationName('carinaeos-comando')
-    app.setApplicationDisplayName('Comando')
+    app.setApplicationDisplayName('Nebulosa')
     app.setDesktopFileName('carinaeos-comando')
     app.setWindowIcon(QIcon.fromTheme('carinaeos-estrela'))
     app.setQuitOnLastWindowClosed(False)

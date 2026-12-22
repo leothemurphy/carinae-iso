@@ -1,6 +1,9 @@
 // CarinaeOS — Carinae Tube: a "rede de segurança" e o SponsorBlock (corre num mundo à parte da página).
 // - esconde os restos de anúncios (caixas vazias, banners, "Experimente o Premium");
-// - se algum anúncio escapar ao motor, tira-lhe o som, acelera-o até ao fim e carrega em "Saltar";
+// - se algum anúncio escapar ao motor, tira-lhe o som e carrega em "Saltar" (06/12: já não salta para o fim nem
+//   acelera: o YouTube cose muitos anúncios DENTRO do vídeo, e "o fim" era o fim do vídeo verdadeiro — ficava sem
+//   som, a carregar, ou parado até atualizar);
+// - os vídeos começam a tocar sozinhos (o YouTube às vezes deixa-os em pausa ao abrir);
 // - salta sozinho os patrocínios dentro dos vídeos (SponsorBlock);
 // - no YouTube Music, responde "Sim" ao "Ainda está aí?" e conta o que toca ao leitor da Dock.
 (() => {
@@ -67,7 +70,7 @@
 
     // ---------------------------------------------------------------------------------------------
     // 3) rede de segurança para anúncios que escapem
-    let calamos = false, emAnuncio = false, saltados = 0, velocidade = 1;
+    let calamos = false, emAnuncio = false, saltados = 0;
     const BOTOES_SALTAR = ".ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, " +
                           ".ytp-ad-skip-button-slot button, .ytp-ad-skip-button-container button";
     function leitor() {
@@ -77,6 +80,25 @@
         const p = leitor();
         return (p && p.querySelector("video")) || document.querySelector("video");
     }
+    // o som e a velocidade voltam ao normal fora dos anúncios (também conserta o que a versão antiga deixava:
+    // vídeo a 16x ou calado)
+    function repor(v) {
+        if (!v) return;
+        if (calamos) { try { v.muted = false; } catch (e) { /* nada */ } calamos = false; }
+        try { if (v.playbackRate > 4) v.playbackRate = 1; } catch (e) { /* nada */ }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // começar a tocar: nos primeiros segundos de um vídeo novo, se ficou em pausa sem a pessoa mexer, dá o play
+    let abertoEm = 0, mexeu = false;
+    for (const ev of ["mousedown", "keydown", "touchstart"])
+        window.addEventListener(ev, () => { mexeu = true; }, true);
+    function comecarATocar() {
+        if (!abertoEm || mexeu || emAnuncio || Date.now() - abertoEm > 5000) return;
+        const v = video();
+        if (v && v.paused && !v.ended && v.readyState >= 2) v.play().catch(() => {});
+    }
+
     function vigiarAnuncio() {
         const p = leitor(), v = video();
         if (!p || !v) return;
@@ -85,20 +107,14 @@
             if (!emAnuncio) {
                 emAnuncio = true;
                 saltados++;
-                velocidade = v.playbackRate > 0 && v.playbackRate <= 4 ? v.playbackRate : 1;
                 comPonte(b => b.anuncioSaltado());
             }
             if (!v.muted) { v.muted = true; calamos = true; }
             const b = document.querySelector(BOTOES_SALTAR);
             if (b) b.click();
-            try {
-                if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.2) v.currentTime = v.duration - 0.1;
-                v.playbackRate = 16;
-            } catch (e) { /* nada */ }
-        } else if (emAnuncio) {
+        } else {
             emAnuncio = false;
-            try { v.playbackRate = velocidade; } catch (e) { /* nada */ }
-            if (calamos) { v.muted = false; calamos = false; }
+            repor(v);
         }
         // a janela "bloqueadores de anúncios não são permitidos": fechar e continuar o vídeo
         const bloq = document.querySelector("ytd-enforcement-message-view-model");
@@ -142,6 +158,10 @@
         idAtual = id;
         segmentos = [];
         jaSaltados = new Set();
+        emAnuncio = false;
+        repor(video());
+        abertoEm = id ? Date.now() : 0;
+        mexeu = false;
         if (!id) return;
         comPonte(b => b.pedirSegmentos(id));
     }
@@ -203,6 +223,7 @@
     window.__carinaeControlo = (acao) => {
         const v = video();
         const clicar = sel => { const b = document.querySelector(sel); if (b) { b.click(); return true; } return false; };
+        mexeu = true;       // a pessoa mandou (teclas multimédia, Dock): nada de tocar sozinho por cima
         if (acao === "tocar-pausa" && v) v.paused ? v.play().catch(() => {}) : v.pause();
         else if (acao === "tocar" && v) v.play().catch(() => {});
         else if (acao === "pausa" && v) v.pause();
@@ -221,6 +242,7 @@
         vigiarAnuncio();
         novoVideo();
         vigiarPatrocinio();
+        comecarATocar();
         if (++tique % 4 === 0) contarEstado();
     }, 250);
     setInterval(() => { const v = video(); if (v && !v.paused) comPonte(p => p.posicao(v.currentTime)); }, 5000);

@@ -1,0 +1,2 @@
+# Carinae Dossiê — repositório do CarinaeOS (https://leothemurphy.github.io/carinae-dossie)
+deb [signed-by=/usr/share/keyrings/carinaeos-dossie.gpg] https://leothemurphy.github.io/carinae-dossie estavel main

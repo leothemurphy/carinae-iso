@@ -30,6 +30,10 @@ A ISO do **CarinaeOS** — Debian 13 com o ambiente do CarinaeOS, **igual ao PC 
 A construção **para** se algum programa do CarinaeOS ficar sem bibliotecas ou sem módulos de Python
 (`config/hooks/normal/8900-verificar.hook.chroot`), por isso nunca sai uma ISO com um app partido.
 
+As apps próprias de código fechado (**Carinae Planilha**, **Carinae Dossiê**, **Avanti**) entram só já
+compiladas: a Planilha e o Dossiê pelos repositórios assinados delas e o Avanti pelo `.deb` publicado
+(`apps-proprias/`, hook `0300-apps-proprias`). A construção **para** se faltar alguma, ou se aparecer código delas.
+
 ## Construir
 
 - **No GitHub:** mudar `VERSAO` (publica essa versão) ou *Actions › ISO › Run workflow* (teste).

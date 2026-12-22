@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Armazenamento
+Comment=O espaço dos discos, o que o ocupa, e limpar e otimizar sem estragar o sistema
+Icon=/usr/local/share/icons/hicolor/scalable/apps/carinaeos-armazenamento.svg
+Exec=carinaeos-armazenamento
+Terminal=false
+StartupWMClass=carinaeos-armazenamento
+Categories=System;Settings;
+Keywords=armazenamento;espaço;disco;limpar;limpeza;cache;lixeira;otimizar;ssd;trim;ficheiros grandes;duplicados;storage;cleaner;
+Actions=limpar;
+
+[Desktop Action limpar]
+Name=Limpar e otimizar
+Exec=carinaeos-armazenamento limpar

@@ -1,0 +1,469 @@
+#!/usr/bin/python3
+# CarinaeOS — Terminal Carinae: os dispositivos SSH guardados (como um Termius dentro do terminal)
+#
+#   carinae-ssh ligar ID      liga ao dispositivo (com a chave SSH, ou com a senha guardada cifrada)
+#   carinae-ssh chave ID      põe a chave deste computador no dispositivo (pede a senha uma vez) e passa a entrar sem senha
+#   carinae-ssh senha ID      guarda (ou troca) a senha deste dispositivo
+#   carinae-ssh esquecer ID   apaga a senha guardada deste dispositivo
+#   carinae-ssh trancar       esquece a senha mestra até ela voltar a ser pedida
+#   carinae-ssh lista         mostra os dispositivos guardados
+#
+# Os dispositivos (nome, endereço, porta, utilizador, como entrar) estão em ~/.config/carinaeos/ssh-destinos.json
+# (o terminal mostra-os em cada separador novo). As senhas ficam em ~/.config/carinaeos/ssh-senhas.json, cifradas
+# com AES-256-GCM; a chave sai da senha mestra pelo PBKDF2-SHA256 (600 000 voltas). A senha mestra é pedida uma vez
+# por sessão: um agente guarda a chave na memória (socket só do utilizador em $XDG_RUNTIME_DIR) e esquece-a ao sair
+# da sessão, com «carinae-ssh trancar», ou ao fim de 8 horas sem uso. A senha nunca vai na linha de comandos: o ssh
+# pede-a a este programa (SSH_ASKPASS), que a pede ao agente.
+import base64
+import getpass
+import hashlib
+import json
+import os
+import socket
+import stat
+import subprocess
+import sys
+import time
+
+CASA = os.path.expanduser('~')
+CONF = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.join(CASA, '.config'), 'carinaeos')
+DESTINOS = os.path.join(CONF, 'ssh-destinos.json')
+SENHAS = os.path.join(CONF, 'ssh-senhas.json')
+CHAVE = os.path.join(CASA, '.ssh', 'carinae_ed25519')
+_RUN = os.environ.get('XDG_RUNTIME_DIR') or '/tmp/carinae-ssh-%d' % os.getuid()
+SOCK = os.path.join(_RUN, 'carinae-ssh.sock')
+VOLTAS = 600_000
+PARADO = 8 * 3600              # o agente esquece a senha mestra ao fim de 8 h sem uso
+VERIFICADOR = b'carinae-ssh'
+
+AMBAR, FRACO, VERMELHO, VERDE, FIM = '\033[38;5;215m', '\033[2m', '\033[38;5;203m', '\033[38;5;114m', '\033[0m'
+
+
+def b64(b):
+    return base64.b64encode(b).decode()
+
+
+def d64(s):
+    return base64.b64decode(s)
+
+
+def ler_json(f, omissao):
+    try:
+        with open(f, encoding='utf-8') as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return omissao
+
+
+def gravar_json(f, dados, privado=False):
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    tmp = f + '.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if privado else 0o644)
+    with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+        json.dump(dados, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, f)
+
+
+def destinos():
+    l = ler_json(DESTINOS, [])
+    return l if isinstance(l, list) else []
+
+
+def destino(ident):
+    for d in destinos():
+        if d.get('id') == ident:
+            return d
+    return None
+
+
+def mudar_destino(ident, **mudancas):
+    l = destinos()
+    for d in l:
+        if d.get('id') == ident:
+            d.update(mudancas)
+    gravar_json(DESTINOS, l)
+
+
+def alvo(d):
+    if d.get('alias'):                      # veio do ~/.ssh/config: liga pelo nome de lá (com as opções de lá)
+        return d['alias']
+    u = (d.get('utilizador') or '').strip()
+    e = (d.get('endereco') or '').strip()
+    return '%s@%s' % (u, e) if u else e
+
+
+def base_ssh(d):
+    porta = [] if d.get('alias') else ['-p', str(int(d.get('porta') or 22))]
+    return ['ssh'] + porta + ['-o', 'StrictHostKeyChecking=accept-new', '-o', 'ServerAliveInterval=30']
+
+
+# ---- o cofre das senhas -------------------------------------------------------------------------------
+def _aes(k):
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError:
+        sair('Falta o python3-cryptography (sudo apt install python3-cryptography).')
+    return AESGCM(k)
+
+
+def derivar(mestra, sal, voltas=VOLTAS):
+    return hashlib.pbkdf2_hmac('sha256', mestra.encode('utf-8'), sal, voltas, 32)
+
+
+def cofre():
+    c = ler_json(SENHAS, None)
+    return c if isinstance(c, dict) and c.get('versao') == 1 else None
+
+
+def chave_certa(c, k):
+    try:
+        return _aes(k).decrypt(d64(c['verificador']['n']), d64(c['verificador']['c']), None) == VERIFICADOR
+    except Exception:
+        return False
+
+
+def criar_cofre():
+    print('\n%sPrimeira vez: cria uma SENHA MESTRA nova%s (inventada agora, 4 caracteres ou mais).\n'
+          '%sNão é a senha do dispositivo%s: essa é pedida a seguir. A senha mestra tranca o cofre onde ficam as\n'
+          'senhas de todos os dispositivos, e é pedida uma vez por sessão.\n' % (AMBAR, FIM, AMBAR, FIM))
+    while True:
+        a = getpass.getpass('Senha mestra nova (do cofre): ')
+        if len(a) < 4:
+            print('%sA senha mestra tem de ter pelo menos 4 caracteres (é a do cofre, não a do dispositivo).%s'
+                  % (VERMELHO, FIM))
+            continue
+        if getpass.getpass('Repete a senha mestra: ') != a:
+            print('%sNão são iguais.%s' % (VERMELHO, FIM))
+            continue
+        break
+    print('%sCofre criado.%s' % (VERDE, FIM))
+    sal = os.urandom(16)
+    k = derivar(a, sal)
+    n = os.urandom(12)
+    gravar_json(SENHAS, {'versao': 1, 'sal': b64(sal), 'voltas': VOLTAS,
+                         'verificador': {'n': b64(n), 'c': b64(_aes(k).encrypt(n, VERIFICADOR, None))},
+                         'senhas': {}}, privado=True)
+    return k
+
+
+# ---- o agente (guarda a chave do cofre na memória durante a sessão) ----------------------------------------
+def falar(pedido, esperar=2.0):
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(esperar)
+        s.connect(SOCK)
+        s.sendall(json.dumps(pedido).encode() + b'\n')
+        r = b''
+        while not r.endswith(b'\n'):
+            parte = s.recv(65536)
+            if not parte:
+                break
+            r += parte
+        s.close()
+        return json.loads(r or b'{}')
+    except (OSError, ValueError):
+        return None
+
+
+def agente_aberto():
+    r = falar({'pedido': 'estado'})
+    return bool(r and r.get('aberto'))
+
+
+def abrir_cofre():
+    """Garante o agente com a chave do cofre (pede a senha mestra no terminal, uma vez por sessão)."""
+    if agente_aberto():
+        return True
+    c = cofre()
+    if c is None:
+        k = criar_cofre()
+    else:
+        for tentativa in range(3):
+            m = getpass.getpass('%sSenha mestra do cofre SSH%s (não é a do dispositivo): ' % (AMBAR, FIM))
+            k = derivar(m, d64(c['sal']), int(c.get('voltas') or VOLTAS))
+            if chave_certa(c, k):
+                break
+            print('%sSenha mestra errada.%s' % (VERMELHO, FIM))
+        else:
+            return False
+    os.makedirs(_RUN, mode=0o700, exist_ok=True)
+    p = subprocess.Popen([sys.executable, os.path.abspath(__file__), 'agente'], stdin=subprocess.PIPE,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    p.stdin.write(k.hex().encode() + b'\n')
+    p.stdin.close()
+    for _ in range(50):
+        if agente_aberto():
+            return True
+        time.sleep(0.05)
+    sair('O agente das senhas não arrancou.')
+
+
+def agente():
+    k = bytes.fromhex(sys.stdin.readline().strip())
+    sys.stdin.close()
+    os.makedirs(_RUN, mode=0o700, exist_ok=True)
+    try:
+        os.unlink(SOCK)
+    except OSError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    velho = os.umask(0o177)
+    srv.bind(SOCK)
+    os.umask(velho)
+    os.chmod(SOCK, stat.S_IRUSR | stat.S_IWUSR)
+    srv.listen(8)
+    srv.settimeout(60)
+    usado = time.time()
+    meu = os.getuid()
+    while time.time() - usado < PARADO:
+        try:
+            con, _ = srv.accept()
+        except socket.timeout:
+            if not os.path.exists(SOCK):
+                break
+            continue
+        with con:
+            try:
+                cred = con.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+                if int.from_bytes(cred[4:8], 'little') != meu:
+                    continue
+                con.settimeout(5)
+                linha = b''
+                while not linha.endswith(b'\n') and len(linha) < 65536:
+                    parte = con.recv(4096)
+                    if not parte:
+                        break
+                    linha += parte
+                p = json.loads(linha or b'{}')
+                usado = time.time()
+                r = responder(k, p)
+                con.sendall(json.dumps(r).encode() + b'\n')
+                if p.get('pedido') == 'trancar':
+                    break
+            except (OSError, ValueError):
+                pass
+    try:
+        os.unlink(SOCK)
+    except OSError:
+        pass
+
+
+def responder(k, p):
+    pedido, ident = p.get('pedido'), str(p.get('id') or '')
+    if pedido == 'estado':
+        return {'aberto': True}
+    if pedido == 'trancar':
+        return {'ok': True}
+    c = cofre()
+    if c is None or not chave_certa(c, k):
+        return {'erro': 'cofre'}
+    senhas = c.setdefault('senhas', {})
+    if pedido == 'senha':
+        e = senhas.get(ident)
+        if not e:
+            return {'senha': None}
+        try:
+            return {'senha': _aes(k).decrypt(d64(e['n']), d64(e['c']), ident.encode()).decode('utf-8')}
+        except Exception:
+            return {'senha': None}
+    if pedido == 'guardar':
+        n = os.urandom(12)
+        senhas[ident] = {'n': b64(n), 'c': b64(_aes(k).encrypt(n, str(p.get('senha', '')).encode('utf-8'), ident.encode()))}
+        gravar_json(SENHAS, c, privado=True)
+        return {'ok': True}
+    if pedido == 'esquecer':
+        senhas.pop(ident, None)
+        gravar_json(SENHAS, c, privado=True)
+        return {'ok': True}
+    return {'erro': 'pedido'}
+
+
+def senha_guardada(ident):
+    r = falar({'pedido': 'senha', 'id': ident})
+    return (r or {}).get('senha')
+
+
+def guardar_senha(ident, s):
+    return bool((falar({'pedido': 'guardar', 'id': ident, 'senha': s}) or {}).get('ok'))
+
+
+def askpass():
+    """O ssh pergunta (SSH_ASKPASS): só se responde ao pedido da senha, com a senha guardada."""
+    pergunta = (sys.argv[1] if len(sys.argv) > 1 else '').lower()
+    ident = os.environ.get('CARINAE_SSH_ID', '')
+    if not ident or not any(p in pergunta for p in ('password', 'senha', 'passwort', 'contraseña', 'mot de passe')):
+        sys.exit(1)
+    s = senha_guardada(ident)
+    if s is None:
+        sys.exit(1)
+    sys.stdout.write(s + '\n')
+
+
+def env_com_senha(ident):
+    env = dict(os.environ)
+    env.update(SSH_ASKPASS=os.path.abspath(__file__), SSH_ASKPASS_REQUIRE='force', CARINAE_SSH_ID=ident,
+               CARINAE_SSH_ASKPASS='1')
+    return env
+
+
+# ---- as ações ----------------------------------------------------------------------------------------
+def sair(msg, codigo=1):
+    print('%s%s%s' % (VERMELHO, msg, FIM))
+    esperar_tecla()
+    sys.exit(codigo)
+
+
+def esperar_tecla(texto='Enter para fechar'):
+    try:
+        return input('%s%s%s ' % (FRACO, texto, FIM)).strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return 'q'
+
+
+def titulo(t):
+    sys.stdout.write('\033]0;%s\007' % t)
+    sys.stdout.flush()
+
+
+def ler_senha_nova(d):
+    s = getpass.getpass('%sSenha do dispositivo%s %s: ' % (AMBAR, FIM, alvo(d)))
+    return s if s else None
+
+
+def ligar(ident):
+    d = destino(ident)
+    if not d:
+        sair('Este dispositivo já não está na lista.')
+    nome = d.get('nome') or alvo(d)
+    titulo(nome)
+    entrar = d.get('entrar') or 'senha'
+    while True:
+        print('%sA ligar a %s%s %s(%s)%s' % (AMBAR, nome, FIM, FRACO, alvo(d) if d.get('alias') else
+                                             '%s, porta %s' % (alvo(d), d.get('porta') or 22), FIM))
+        args = base_ssh(d)
+        env = None
+        if entrar == 'chave' and os.path.exists(d.get('chave') or CHAVE):
+            args += ['-i', d.get('chave') or CHAVE]
+        elif entrar == 'senha':
+            if not abrir_cofre():
+                sair('Não abri as senhas guardadas.')
+            if senha_guardada(ident) is None:
+                s = ler_senha_nova(d)
+                if s is None:
+                    sys.exit(0)
+                guardar_senha(ident, s)
+                print('%sSenha guardada (cifrada).%s' % (FRACO, FIM))
+            args += ['-o', 'NumberOfPasswordPrompts=1']
+            env = env_com_senha(ident)
+        comeco = time.time()
+        r = subprocess.call(args + [alvo(d)], env=env)
+        if r == 0:
+            sys.exit(0)
+        rapido = time.time() - comeco < 20
+        print()
+        if r == 255 and rapido and entrar == 'senha':
+            print('%sNão entrou com a senha guardada.%s' % (VERMELHO, FIM))
+            if esperar_tecla('Enter para escrever outra senha · q para fechar') == 'q':
+                sys.exit(1)
+            s = ler_senha_nova(d)
+            if s is None:
+                sys.exit(1)
+            guardar_senha(ident, s)
+            continue
+        if esperar_tecla('A ligação terminou (código %d). Enter para voltar a ligar · q para fechar' % r) == 'q':
+            sys.exit(r)
+
+
+def por_chave(ident):
+    d = destino(ident)
+    if not d:
+        sair('Este dispositivo já não está na lista.')
+    titulo('Chave → %s' % (d.get('nome') or alvo(d)))
+    os.makedirs(os.path.dirname(CHAVE), mode=0o700, exist_ok=True)
+    if not os.path.exists(CHAVE):
+        subprocess.check_call(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'carinae-terminal@' + socket.gethostname(),
+                               '-f', CHAVE])
+        print('%sCriei a chave deste computador (%s).%s' % (FRACO, CHAVE, FIM))
+    print('%sVou pôr a chave deste computador em %s.%s A senha do dispositivo é pedida uma vez.' % (AMBAR, alvo(d), FIM))
+    env = None
+    if abrir_cofre_se_existe() and senha_guardada(ident) is not None:
+        env = env_com_senha(ident)
+    porta = [] if d.get('alias') else ['-p', str(int(d.get('porta') or 22))]
+    r = subprocess.call(['ssh-copy-id', '-i', CHAVE + '.pub'] + porta + ['-o', 'StrictHostKeyChecking=accept-new', alvo(d)],
+                        env=env)
+    teste = subprocess.call(base_ssh(d) + ['-i', CHAVE, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', alvo(d), 'true'],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if teste == 0:
+        mudar_destino(ident, entrar='chave', chave=CHAVE)
+        print('%sPronto: a partir de agora entra sem senha.%s' % (VERDE, FIM))
+        ligar(ident)
+    else:
+        sair('A chave não ficou instalada (ssh-copy-id deu %d). Este dispositivo continua a entrar com a senha.' % r)
+
+
+def abrir_cofre_se_existe():
+    return agente_aberto() or (cofre() is not None and abrir_cofre())
+
+
+def mudar_senha(ident):
+    d = destino(ident)
+    if not d:
+        sair('Este dispositivo já não está na lista.')
+    titulo('Senha de %s' % (d.get('nome') or alvo(d)))
+    if not abrir_cofre():
+        sair('Não abri as senhas guardadas.')
+    s = ler_senha_nova(d)
+    if s is None:
+        sys.exit(0)
+    guardar_senha(ident, s)
+    if (d.get('entrar') or 'senha') != 'chave':
+        mudar_destino(ident, entrar='senha')
+    print('%sSenha guardada (cifrada).%s' % (VERDE, FIM))
+    if esperar_tecla('Enter para ligar agora · q para fechar') != 'q':
+        ligar(ident)
+
+
+def esquecer(ident):
+    if not abrir_cofre_se_existe():
+        print('Não há senhas guardadas.')
+        return
+    falar({'pedido': 'esquecer', 'id': ident})
+    print('%sSenha apagada.%s' % (VERDE, FIM))
+
+
+def lista():
+    for d in destinos():
+        print('%-24s %-32s %s' % (d.get('nome', ''), '%s:%s' % (alvo(d), d.get('porta') or 22), d.get('entrar') or 'senha'))
+
+
+def main():
+    if os.environ.get('CARINAE_SSH_ASKPASS') == '1' and (len(sys.argv) < 2 or sys.argv[1] not in ('agente',)):
+        return askpass()
+    acao = sys.argv[1] if len(sys.argv) > 1 else ''
+    ident = sys.argv[2] if len(sys.argv) > 2 else ''
+    try:
+        if acao == 'ligar' and ident:
+            ligar(ident)
+        elif acao == 'chave' and ident:
+            por_chave(ident)
+        elif acao == 'senha' and ident:
+            mudar_senha(ident)
+        elif acao == 'esquecer' and ident:
+            esquecer(ident)
+        elif acao == 'trancar':
+            falar({'pedido': 'trancar'})
+            print('A senha mestra volta a ser pedida.')
+        elif acao == 'agente':
+            agente()
+        elif acao == 'lista':
+            lista()
+        else:
+            print(__doc__ or 'carinae-ssh ligar|chave|senha|esquecer ID · trancar · lista')
+            sys.exit(2)
+    except KeyboardInterrupt:
+        print()
+        sys.exit(130)
+
+
+if __name__ == '__main__':
+    main()

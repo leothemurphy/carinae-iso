@@ -7,7 +7,10 @@
 #   * recusa pacotes essenciais do sistema (libc, systemd, apt, sudo...) e pacotes que,
 #     para entrar, obrigariam a REMOVER outros programas;
 #   * fica tudo registado em /var/log/carinaeos-instalar.log.
-# Escreve no fim uma linha "RESULTADO {json}".
+#   * desinstalar (--remover) tira o programa SEM RASTROS: as configurações dele (purge) e as peças que vieram
+#     só por causa dele (as que ficam órfãs agora — nunca as que já estavam órfãs antes, nem as de outros programas);
+#     --pecas tira bibliotecas que vieram para um AppImage/programa abrir, se já ninguém precisar delas.
+# Escreve no fim uma linha "RESULTADO {json}" (ao instalar, "pecas" = o que veio junto).
 import json, os, shutil, stat, subprocess, sys, tempfile, time
 
 LOG = '/var/log/carinaeos-instalar.log'
@@ -59,7 +62,12 @@ def bibliotecas(pacotes):
     r = correr(['apt-get', 'install', '-y', '-q', '--no-install-recommends'] + pacotes, timeout=1800)
     if r.returncode != 0:
         fim(False, erro='Não consegui instalar as peças (veja %s).' % LOG)
-    fim(True, pacotes=pacotes)
+    fim(True, pacotes=pacotes, pecas=sorted(_novos('\n'.join(linhas))))
+
+
+def _novos(saida):
+    """Os pacotes que uma simulação do apt INSTALA de novo (não os que só atualiza: «Inst x [versão antiga] …»)."""
+    return {l.split()[1] for l in saida.splitlines() if l.startswith('Inst ') and not l.split()[2].startswith('[')}
 
 
 def _nome_valido(p):
@@ -80,6 +88,7 @@ def do_repositorio(pacote):
     rem = [l.split()[1] for l in r.stdout.splitlines() if l.startswith('Remv ')]
     if rem:
         fim(False, pacote=pacote, erro='Para instalar isto seria preciso remover: %s. Por segurança não o instalo.' % ', '.join(rem[:8]))
+    pecas = sorted(_novos(r.stdout) - {pacote})
     log('repositório: a instalar %s' % pacote)
     r = correr(['apt-get', 'install', '-y', '-q', '-o', 'Dpkg::Options::=--force-confdef',
                 '-o', 'Dpkg::Options::=--force-confold', pacote], timeout=3600)
@@ -87,28 +96,193 @@ def do_repositorio(pacote):
         fim(False, pacote=pacote, erro='A instalação falhou (veja %s).' % LOG)
     lista = correr(['dpkg', '-L', pacote]).stdout.splitlines()
     apps = [p for p in lista if p.startswith('/usr/share/applications/') and p.endswith('.desktop')]
-    fim(True, pacote=pacote, apps=apps)
+    fim(True, pacote=pacote, apps=apps, pecas=pecas, resumo=_resumo(pacote))
+
+
+# o Wine do Debian (programas do Windows). No Debian 13 os programas de 32 bits (quase todos os instaladores)
+# precisam das peças de 32 bits do sistema: por isso junta-se a arquitetura i386 (só se se for mesmo instalar).
+WINE = ['wine', 'wine64', 'wine32:i386', 'icoutils']
+
+
+def wine():
+    arqs = correr(['dpkg', '--print-foreign-architectures']).stdout.split()
+    juntou = 'i386' not in arqs
+    if juntou:
+        log('wine: a juntar a arquitetura i386')
+        if correr(['dpkg', '--add-architecture', 'i386']).returncode != 0:
+            fim(False, erro='Não consegui preparar as peças de 32 bits.')
+
+    def desfaz(msg, **k):
+        # nada ficou instalado: o sistema volta a ser só de 64 bits, como estava
+        if juntou and not correr(['dpkg-query', '-W', '-f=${binary:Package}\n', '*:i386']).stdout.strip():
+            correr(['dpkg', '--remove-architecture', 'i386'])
+            correr(['apt-get', 'update', '-q'], timeout=900)
+        fim(False, erro=msg, **k)
+    r = correr(['apt-get', 'update', '-q'], timeout=900)
+    log('wine: apt-get update -> %d' % r.returncode)
+    r = correr(['apt-get', '-s', '-q', 'install', '--no-install-recommends'] + WINE, timeout=600)
+    if r.returncode != 0:
+        desfaz('O Wine não está disponível nos repositórios deste sistema.', detalhe=(r.stdout + r.stderr)[-800:])
+    linhas = r.stdout.splitlines()
+    rem = [l.split()[1] for l in linhas if l.startswith('Remv ')]
+    if rem:
+        desfaz('Para instalar o Wine seria preciso remover: %s. Por segurança não o faço.' % ', '.join(rem[:8]))
+    # peças essenciais: só se aceita ATUALIZÁ-LAS para a versão dos repositórios (as de 32 e 64 bits têm de ser
+    # iguais — é o que uma atualização normal faria); instalar de novo ou voltar atrás, não
+    novas_ess = [l.split()[1] for l in linhas if l.startswith('Inst ') and not l.split()[2].startswith('[')
+                 and l.split()[1].split(':')[0] in PROTEGIDOS and not l.split()[1].endswith(':i386')]
+    if novas_ess or 'DOWNGRADED' in r.stdout:
+        desfaz('Instalar o Wine mexeria em partes essenciais do sistema (%s). Por segurança não o faço.'
+               % ', '.join(novas_ess[:5] or ['voltar atrás versões']))
+    pecas = sorted(_novos(r.stdout))
+    log('wine: a instalar %d pacotes' % len(pecas))
+    r = correr(['apt-get', 'install', '-y', '-q', '--no-install-recommends', '-o', 'Dpkg::Options::=--force-confdef',
+                '-o', 'Dpkg::Options::=--force-confold'] + WINE, timeout=3600)
+    if r.returncode != 0:
+        fim(False, erro='A instalação do Wine falhou (veja %s).' % LOG)
+    fim(True, pacotes=WINE, pecas=pecas, juntou_i386=juntou)
+
+
+# o que um instalador de fabricante pôs fora da pasta pessoal e que se pode tirar ao desinstalá-lo
+DESFAZER_SITIOS = ('/opt/', '/usr/local/', '/usr/bin/', '/usr/sbin/', '/usr/share/applications/', '/usr/share/pixmaps/',
+                   '/usr/share/icons/hicolor/', '/etc/systemd/system/', '/usr/lib/systemd/system/',
+                   '/usr/lib/systemd/user/', '/etc/xdg/autostart/', '/etc/apt/sources.list.d/', '/etc/apt/keyrings/',
+                   '/usr/share/keyrings/', '/etc/udev/rules.d/', '/etc/profile.d/')
+DESFAZER_NUNCA = ('/usr/local/bin/carinae', '/usr/local/bin/gravidade', '/usr/local/bin/aurora',
+                  '/usr/local/bin/startcarinae', '/usr/local/share/carinaeos', '/usr/local/lib/carinaeos',
+                  '/usr/local/libexec/carinaeos', '/usr/local/share/applications/carinae')
+
+
+def desfazer(args):
+    """Tira o que um instalador de fabricante pôs: pára e desliga os serviços dele, apaga os ficheiros/pastas
+    que ele criou (só em sítios onde estes instaladores escrevem, nunca o que pertence a um pacote do Debian nem
+    peças do CarinaeOS) e remove os pacotes que ele instalou (sem rastros, como o --remover)."""
+    import re
+    unidades, caminhos, pacotes = [], [], []
+    for a in args:
+        k, _, v = a.partition(':')
+        if k == 'unidade' and re.fullmatch(r'[A-Za-z0-9@._-]+\.(service|timer|socket|path)', v):
+            unidades.append(v)
+        elif k == 'caminho' and v.startswith('/') and os.path.normpath(v) == v:
+            caminhos.append(v)
+        elif k == 'pacote' and _nome_valido(v):
+            pacotes.append(v)
+        else:
+            fim(False, erro='Pedido inválido: %s' % a[:80])
+    feito, recusado = [], []
+    for u in unidades:
+        correr(['systemctl', 'disable', '--now', u], timeout=120)
+        feito.append('serviço ' + u)
+    for c in caminhos:
+        real = os.path.realpath(c) if not os.path.islink(c) else os.path.join(os.path.realpath(os.path.dirname(c)), os.path.basename(c))
+        ok = (any(real.startswith(r) and len(real) > len(r) for r in DESFAZER_SITIOS)
+              and not any(real.startswith(n) for n in DESFAZER_NUNCA))
+        if ok and correr(['dpkg', '-S', real]).returncode == 0:
+            ok = False                                     # é de um pacote do Debian
+        if not ok:
+            recusado.append(c)
+            continue
+        if not os.path.lexists(real):
+            continue
+        if os.path.isdir(real) and not os.path.islink(real):
+            shutil.rmtree(real, ignore_errors=True)
+        else:
+            try:
+                os.remove(real)
+            except OSError:
+                pass
+        (recusado if os.path.lexists(real) else feito).append(c)
+    if unidades:
+        correr(['systemctl', 'daemon-reload'])
+    for pk in pacotes:
+        st = correr(['dpkg-query', '-W', '-f=${db:Status-Abbrev}', pk]).stdout
+        if not st.startswith('ii') or _essencial(pk):
+            continue
+        rc, sai = _sairiam([pk])
+        if rc == 0 and sai == [pk]:
+            antes = _orfaos()
+            _rc, com = _sairiam(['--autoremove', pk])
+            pecas = sorted(p for p in set(com) - antes - {pk} if not _essencial(p))
+            r = correr(['apt-get', 'purge', '-y', '-q', pk] + pecas, timeout=1800)
+            (feito if r.returncode == 0 else recusado).append('pacote ' + pk)
+        else:
+            recusado.append('pacote ' + pk)
+    log('desfazer: feito %s; recusado %s' % (feito, recusado))
+    fim(True, feito=feito, recusado=recusado)
+
+
+def _resumo(pacote):
+    return correr(['dpkg-query', '-W', '-f=${binary:Summary}', pacote]).stdout.strip()[:120]
+
+
+def _orfaos():
+    """As peças que JÁ estão órfãs (o apt as tiraria num autoremove) — estas nunca se tocam aqui."""
+    r = correr(['apt-get', '-s', '-q', 'autoremove'], timeout=600)
+    return {l.split()[1] for l in r.stdout.splitlines() if l.startswith('Remv ')}
+
+
+def _sairiam(args):
+    """O que sairia (simulação) com apt-get purge ARGS."""
+    r = correr(['apt-get', '-s', '-q', 'purge'] + args, timeout=600)
+    return r.returncode, [l.split()[1] for l in r.stdout.splitlines() if l.startswith(('Purg ', 'Remv '))]
+
+
+def _essencial(p):
+    st = correr(['dpkg-query', '-W', '-f=${Essential} ${Priority}', p]).stdout
+    return p in PROTEGIDOS or st.startswith('yes') or 'required' in st or 'important' in st
 
 
 def remover(pacote):
-    """Tira um programa — só se sair SÓ ele (nunca arrasta outros programas consigo)."""
+    """Tira um programa sem rastros — só se sair SÓ ele (nunca arrasta outros programas consigo):
+    as configurações dele (purge) e as peças que ficam órfãs por causa dele."""
     if not _nome_valido(pacote) or pacote in PROTEGIDOS:
         fim(False, pacote=pacote, erro='Pedido de pacote inválido.')
-    st = correr(['dpkg-query', '-W', '-f=${Status} ${Essential} ${Priority}', pacote]).stdout
-    if 'install ok installed' not in st:
+    st = correr(['dpkg-query', '-W', '-f=${db:Status-Abbrev}', pacote]).stdout.strip()
+    if st.startswith('rc'):                       # já tinha sido removido: só sobravam as configurações
+        log('a apagar as configurações que sobraram de %s' % pacote)
+        r = correr(['apt-get', 'purge', '-y', '-q', pacote], timeout=1800)
+        fim(r.returncode == 0, pacote=pacote, removidos=[pacote], erro='' if r.returncode == 0 else 'Não consegui (veja %s).' % LOG)
+    if not st.startswith('ii') and not st.startswith('i'):
         fim(False, pacote=pacote, erro='Este programa não está instalado.')
-    if ' yes ' in st + ' ' or 'required' in st or 'important' in st:
+    if _essencial(pacote):
         fim(False, pacote=pacote, erro='Este pacote é essencial ao sistema. Não o removo.')
-    r = correr(['apt-get', '-s', '-q', 'remove', pacote], timeout=600)
-    rem = [l.split()[1] for l in r.stdout.splitlines() if l.startswith('Remv ')]
-    outros = [p for p in rem if p != pacote]
-    if r.returncode != 0 or outros:
+    rc, sai = _sairiam([pacote])
+    outros = [p for p in sai if p != pacote]
+    if rc != 0 or outros:
         fim(False, pacote=pacote, erro='Remover isto levaria também: %s. Por segurança não o faço.' % ', '.join(outros[:8]))
-    log('a remover %s' % pacote)
-    r = correr(['apt-get', 'remove', '-y', '-q', pacote], timeout=1800)
+    antes = _orfaos()
+    _rc, com = _sairiam(['--autoremove', pacote])
+    pecas = sorted(p for p in set(com) - antes - {pacote} if not _essencial(p))
+    # confirmação final: exatamente isto e nada mais
+    rc, sai = _sairiam([pacote] + pecas)
+    if rc != 0 or set(sai) != {pacote, *pecas}:
+        pecas = []
+    log('a remover %s (sem rastros)%s' % (pacote, (' e as peças que vieram com ele: ' + ' '.join(pecas)) if pecas else ''))
+    r = correr(['apt-get', 'purge', '-y', '-q', pacote] + pecas, timeout=1800)
     if r.returncode != 0:
         fim(False, pacote=pacote, erro='Não consegui remover (veja %s).' % LOG)
-    fim(True, pacote=pacote)
+    fim(True, pacote=pacote, removidos=[pacote] + pecas)
+
+
+def remover_pecas(pacotes):
+    """Bibliotecas que vieram para um AppImage/programa abrir: saem só as que já ninguém usa."""
+    import re
+    if len(pacotes) > 60 or not all(re.fullmatch(r'(lib[a-z0-9][a-z0-9.+-]*|zlib1g)', p) for p in pacotes):
+        fim(False, erro='Pedido de pacotes inválido.')
+    sair = []
+    for p in pacotes:
+        st = correr(['dpkg-query', '-W', '-f=${db:Status-Abbrev}', p]).stdout
+        if not st.startswith('ii') or _essencial(p):
+            continue
+        rc, sai = _sairiam([p])
+        if rc == 0 and sai == [p]:              # nada depende dela
+            sair.append(p)
+    if sair:
+        log('peças que já ninguém usa: %s' % ' '.join(sair))
+        r = correr(['apt-get', 'purge', '-y', '-q'] + sair, timeout=1800)
+        if r.returncode != 0:
+            fim(False, erro='Não consegui tirar as peças (veja %s).' % LOG)
+    fim(True, removidos=sair)
 
 
 def main():
@@ -120,8 +294,14 @@ def main():
         do_repositorio(sys.argv[2])
     if len(sys.argv) == 3 and sys.argv[1] == '--remover':
         remover(sys.argv[2])
+    if len(sys.argv) >= 3 and sys.argv[1] == '--pecas':
+        remover_pecas(sys.argv[2:])
+    if len(sys.argv) == 2 and sys.argv[1] == '--wine':
+        wine()
+    if len(sys.argv) >= 3 and sys.argv[1] == '--desfazer':
+        desfazer(sys.argv[2:])
     if len(sys.argv) != 2:
-        fim(False, erro='Uso: instalar-deb FICHEIRO.deb  |  instalar-deb --bibliotecas PACOTE...')
+        fim(False, erro='Uso: instalar-deb FICHEIRO.deb | --repo PACOTE | --bibliotecas PACOTE... | --remover PACOTE | --pecas PACOTE...')
     origem = sys.argv[1]
     # 1) abrir sem seguir ligações e copiar já para uma pasta só nossa
     try:
@@ -169,6 +349,7 @@ def main():
         if rem:
             fim(False, pacote=nome, erro='Para instalar isto seria preciso remover: %s. Por segurança não o instalo.' % ', '.join(rem[:8]))
         mexe = [l.split()[1] for l in r.stdout.splitlines() if l.startswith('Inst ')]
+        pecas = sorted(_novos(r.stdout) - {nome})
         if any(p in PROTEGIDOS for p in mexe if p != nome):
             fim(False, pacote=nome, erro='Este pacote obrigaria a trocar partes essenciais do sistema. Por segurança não o instalo.')
         # 4) instalar
@@ -184,7 +365,8 @@ def main():
             fim(False, pacote=nome, erro='A instalação falhou (veja %s).' % LOG)
         lista = correr(['dpkg', '-L', nome]).stdout.splitlines()
         apps = [p for p in lista if p.startswith('/usr/share/applications/') and p.endswith('.desktop')]
-        fim(True, pacote=nome, versao=campos.get('Version', ''), apps=apps)
+        fim(True, pacote=nome, versao=campos.get('Version', ''), apps=apps,
+            pecas=pecas, resumo=_resumo(nome))
     finally:
         shutil.rmtree(pasta, ignore_errors=True)
 

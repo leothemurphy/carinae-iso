@@ -1,6 +1,7 @@
 # CarinaeOS — Carinae Tube: aparece no leitor de música da Dock e responde às teclas multimédia (MPRIS).
 # Usa o dbus-python com o ciclo do GLib (o Qt no Linux corre por cima do GLib, por isso os dois convivem).
 import json
+import re
 
 import dbus
 import dbus.service
@@ -10,6 +11,16 @@ RAIZ = 'org.mpris.MediaPlayer2'
 LEITOR = 'org.mpris.MediaPlayer2.Player'
 PROPS = 'org.freedesktop.DBus.Properties'
 CAMINHO = '/org/mpris/MediaPlayer2'
+
+
+# 16/12: o YouTube dá às vezes a capa num formato que o Qt não abre (o endereço traz «?sqp=…»); o mesmo endereço
+# sem essa parte é sempre um JPEG normal.
+_CAPA = re.compile(r'https?://i\d*\.ytimg\.com/(?:vi|vi_webp|an|an_webp)/([\w-]{11})/')
+
+
+def capa_simples(url):
+    m = _CAPA.match(url or '')
+    return 'https://i.ytimg.com/vi/%s/hqdefault.jpg' % m.group(1) if m else url
 
 
 class Mpris(dbus.service.Object):
@@ -43,7 +54,7 @@ class Mpris(dbus.service.Object):
         if e.get('album'):
             m['xesam:album'] = dbus.String(e['album'])
         if e.get('capa'):
-            m['mpris:artUrl'] = dbus.String(e['capa'])
+            m['mpris:artUrl'] = dbus.String(capa_simples(e['capa']))
         if e.get('duracao'):
             m['mpris:length'] = dbus.Int64(int(e['duracao'] * 1_000_000))
         return dbus.Dictionary(m, signature='sv')

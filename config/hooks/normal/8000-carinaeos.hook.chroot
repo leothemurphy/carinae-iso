@@ -72,6 +72,10 @@ systemctl --global disable mpd.service mpd.socket 2>/dev/null || true
 systemctl mask ksmbd.service 2>/dev/null || true
 rm -f /etc/ssh/ssh_host_*        # cada computador gera as suas chaves quando o SSH for ligado
 
+# ---- pastas: as do CarinaeOS (cinza e roxo, modelo Yaru) por omissão; as azuis ficam como opção ------
+# (Configurações › Aparência › Pastas). Faz-se aqui porque o PC de referência pode estar com as azuis.
+python3 /usr/lib/carinaeos/pastas cinza || echo "AVISO: não pus as pastas do CarinaeOS"
+
 # ---- permissões dos programas do CarinaeOS --------------------------------------------------------
 chmod 755 /usr/bin/carinaeos-* /usr/lib/carinaeos/* /usr/local/bin/* /usr/local/sbin/* /usr/local/libexec/carinaeos/* 2>/dev/null || true
 chmod 644 /usr/lib/carinaeos/.base 2>/dev/null || true

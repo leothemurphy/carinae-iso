@@ -74,7 +74,7 @@ EOF
 ponto() {
     command -v timeshift >/dev/null || { echo "@erro Falta o Timeshift (sudo apt install timeshift)."; return 1; }
     configurar
-    passo "Criando o ponto de restauro…"
+    passo "Criando o ponto de restauro… (a primeira vez copia o sistema todo e demora vários minutos)"
     if [ "$(livre_mb)" -lt 1500 ]; then
         echo "Só há $(livre_mb) MB livres no disco do sistema."
         echo "@erro O disco do sistema está quase cheio (menos de 1,5 GB livres): não há espaço para o ponto de restauro. Apague pontos antigos ou liberte espaço."
@@ -108,12 +108,25 @@ sistema)
     passo "Procurando atualizações…"
     apt-get update -q 2>&1 | tail -2
     passo "Instalando as atualizações do sistema…"
+    # (13/12) cada pacote aparece no andamento ("A instalar …") e nos detalhes
     apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade 2>&1 \
-        | grep -E '^(Setting up|Configurando|Unpacking|Desempacotando) ' | sed -E 's/^(Setting up|Configurando) /✓ /; s/^(Unpacking|Desempacotando) /… /'
+        | grep --line-buffered -E '^(Setting up|Configurando|Unpacking|Desempacotando) ' \
+        | sed -u -E 's/^(Setting up|Configurando) (.*)$/✓ \2\n@passo A instalar \2/; s/^(Unpacking|Desempacotando) /… /'
     [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "@erro A atualização do sistema falhou. Pode voltar ao ponto de restauro."; exit 1; }
     if command -v flatpak >/dev/null; then
-        passo "Atualizando os aplicativos Flatpak…"
-        flatpak update -y --system --noninteractive 2>&1 | tail -3
+        mostrar() { while IFS= read -r l; do l=${l%$'\r'}; [ -n "${l// }" ] || continue; echo "$l"; echo "@passo $1: ${l:0:90}"; done; }
+        passo "Atualizando os aplicativos Flatpak do sistema…"
+        flatpak update -y --system --noninteractive 2>&1 | mostrar "Aplicativos (sistema)"
+        # (13/12) os aplicativos Flatpak instalados só para o utilizador (--user) nunca eram atualizados: o app
+        # mostrava-os na lista, dizia «Pronto» e eles continuavam lá. Atualizam-se como o próprio utilizador.
+        u=$(id -nu "${PKEXEC_UID:-0}" 2>/dev/null)
+        if [ -n "$u" ] && [ "$u" != root ]; then
+            casa=$(getent passwd "$u" | cut -d: -f6)
+            passo "Atualizando os seus aplicativos Flatpak…"
+            runuser -u "$u" -- env HOME="$casa" XDG_RUNTIME_DIR="/run/user/$PKEXEC_UID" LANG=C.UTF-8 \
+                flatpak update -y --user --noninteractive 2>&1 | mostrar "Aplicativos"
+            [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "@erro A atualização dos seus aplicativos Flatpak falhou (veja os detalhes)."; exit 1; }
+        fi
     fi
     apt-get -y -q autoclean >/dev/null 2>&1
     [ -f /var/run/reboot-required ] && echo "@reiniciar"

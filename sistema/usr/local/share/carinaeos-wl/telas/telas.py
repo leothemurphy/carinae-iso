@@ -161,11 +161,54 @@ def duplicados(saidas):
     return desligar
 
 
+def _partes_da_chave(k):
+    """'HDMI-A-2=HISENSE+VGA-1=M198WA' -> {'HDMI-A-2': 'HISENSE', 'VGA-1': 'M198WA'}"""
+    d = {}
+    for parte in k.split('+'):
+        nome, _, mon = parte.partition('=')
+        d[nome] = mon
+    return d
+
+
+def procurar_guardado(saidas):
+    """A disposição guardada para estes monitores. Primeiro pelos nomes das saídas (como sempre); se não houver,
+    pelos MONITORES (14/12: a Hisense passou da entrada HDMI-A-2 para a HDMI-A-1 e a disposição guardada perdia-se,
+    as telas ficavam em posição automática e a tela do S20 deixava de ficar em cima da Hisense). As telas virtuais
+    (HEADLESS, o S20) não contam: a Gravidade-wl encosta-as sozinha ao monitor delas."""
+    tudo = carregar()
+    g = tudo.get(chave(saidas))
+    if g:
+        return g
+    reais = [s for s in saidas if not s['nome'].startswith('HEADLESS')]
+    monitores = sorted(s.get('monitor') or '' for s in reais)
+    if not reais or '' in monitores or len(set(monitores)) != len(monitores):
+        return None                       # sem nome, ou dois monitores iguais: não dá para saber qual é qual
+    escolhido = None
+    for sem_virtual in (False, True):     # de preferência uma guardada sem telas virtuais; a última guardada ganha
+        for k, lista in tudo.items():
+            d = _partes_da_chave(k)
+            if sem_virtual and any(n.startswith('HEADLESS') for n in d):
+                continue
+            if sorted(m for n, m in d.items() if not n.startswith('HEADLESS')) == monitores:
+                escolhido = (lista, d)
+    if not escolhido:
+        return None
+    lista, d = escolhido
+    agora = {s['monitor']: s['nome'] for s in reais}
+    novo = []
+    for g in lista:
+        mon = d.get(g['nome'])
+        if g['nome'].startswith('HEADLESS') or mon not in agora:
+            continue
+        novo.append(dict(g, nome=agora[mon]))
+    return novo or None
+
+
 def aplicar_guardado():
     saidas = ler()
     if not saidas:
         return 1
-    guardado = carregar().get(chave(saidas))
+    guardado = procurar_guardado(saidas)
     if not guardado:
         fora = [s for s in saidas if s['nome'] in duplicados(saidas) and s['ativo']]
         if not fora:

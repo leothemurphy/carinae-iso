@@ -19,6 +19,9 @@ I=config/includes.chroot
 mkdir -p $I
 cp -a sistema/. $I/
 cp -a ao-vivo/. $I/
+# as apps próprias de código fechado (Planilha, Dossiê, Avanti): repositórios, chaves e o .deb do Avanti
+# (o hook 0300-apps-proprias instala-as)
+cp -a apps-proprias/. $I/
 find $I -name __pycache__ -prune -exec rm -rf {} +
 # a lista dos pacotes do PC (o hook 0200-pacotes-pc instala-os e depois apaga a lista)
 mkdir -p $I/usr/share/carinaeos/iso

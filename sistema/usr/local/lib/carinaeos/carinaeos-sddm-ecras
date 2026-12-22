@@ -1,15 +1,225 @@
-#!/bin/sh
-# CarinaeOS — o ecrã de entrada (SDDM) no monitor certo. Corre antes do ecrã de entrada aparecer.
-# Faz primeiro o que o SDDM já fazia (o Xsetup dele); depois, SÓ no arranque "Wayland (nouveau)", põe o
-# monitor HDMI como principal (com o nouveau o primeiro monitor da placa é o DVI) e o outro à direita.
-[ -x /usr/share/sddm/scripts/Xsetup ] && /usr/share/sddm/scripts/Xsetup
-grep -qw carinaeos.nouveau /proc/cmdline || exit 0
-command -v xrandr >/dev/null || exit 0
-ligados=$(xrandr --query | awk '/ connected/{print $1}')
-p=$(echo "$ligados" | grep -m1 '^HDMI')
-[ -n "$p" ] || exit 0
-xrandr --output "$p" --auto --primary
-for o in $ligados; do
-    [ "$o" = "$p" ] || xrandr --output "$o" --auto --right-of "$p"
-done
-exit 0
+#!/usr/bin/python3
+"""CarinaeOS — o ecrã de entrada (SDDM, X11) no monitor principal. Corre antes do ecrã de entrada aparecer.
+
+1. Faz o que o SDDM já fazia (o Xsetup dele).
+2. Descobre o monitor principal que o usuário escolheu nas Telas (~/.config/carinaeos/ecra-principal-wl, ex.
+   HDMI-A-2) e o NOME desse monitor (telas-wl.json, ex. "HDMI-A-2=HISENSE" → HISENSE).
+3. No X do ecrã de entrada procura o monitor pelo NOME gravado nele (EDID) — os nomes das ligações mudam
+   entre o X e o Wayland e conforme a placa (HDMI-A-2, HDMI-2, HDMI-1-2…), o nome do monitor não.
+4. Põe-no como principal (é lá que o ecrã de entrada mostra a senha) e os outros na posição gravada nas Telas
+   (ou à direita, se não houver posição gravada).
+Registo: /var/log/carinaeos-sddm-ecras.log.   Ensaiar sem mudar nada:  carinaeos-sddm-ecras --simular
+"""
+import json
+import os
+import pwd
+import re
+import subprocess
+import sys
+
+SIMULAR = '--simular' in sys.argv
+REGISTO = '/var/log/carinaeos-sddm-ecras.log'
+linhas_registo = []
+
+
+def reg(txt):
+    linhas_registo.append(txt)
+    if SIMULAR:
+        print(txt)
+
+
+def gravar_registo():
+    if SIMULAR:
+        return
+    try:
+        with open(REGISTO, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(linhas_registo) + '\n')
+    except OSError:
+        pass
+
+
+def casa_do_usuario():
+    """a casa do último usuário que entrou (o SDDM guarda-o); senão a do primeiro usuário normal"""
+    try:
+        with open('/var/lib/sddm/state.conf', encoding='utf-8') as f:
+            for ln in f:
+                if ln.startswith('User='):
+                    return pwd.getpwnam(ln.split('=', 1)[1].strip()).pw_dir
+    except (OSError, KeyError):
+        pass
+    for p in pwd.getpwall():
+        if 1000 <= p.pw_uid < 60000:
+            return p.pw_dir
+    return None
+
+
+def ler(caminho):
+    try:
+        with open(caminho, encoding='utf-8') as f:
+            return f.read()
+    except OSError:
+        return ''
+
+
+def chave_itens(chave):
+    """"HDMI-A-2=HISENSE+HEADLESS-1+VGA-1=M198WA" → {"HDMI-A-2": "HISENSE", "HEADLESS-1": "", "VGA-1": "M198WA"}"""
+    itens = {}
+    for parte in chave.split('+'):
+        lig, _, nome = parte.partition('=')
+        itens[lig] = nome
+    return itens
+
+
+def nome_edid(hexa):
+    """o nome do monitor gravado no EDID (descritor 0xFC)"""
+    try:
+        b = bytes.fromhex(hexa)
+    except ValueError:
+        return ''
+    for off in (54, 72, 90, 108):
+        d = b[off:off + 18]
+        if len(d) == 18 and d[0:3] == b'\x00\x00\x00' and d[3] == 0xFC:
+            return d[5:18].split(b'\x0a')[0].decode('ascii', 'replace').strip()
+    return ''
+
+
+def saidas_x(texto):
+    """[(ligação, nome do monitor)] das saídas ligadas, pela ordem do xrandr --prop"""
+    saidas, atual, edid, a_ler = [], None, '', False
+    for ln in texto.splitlines():
+        m = re.match(r'^(\S+) (connected|disconnected)', ln)
+        if m:
+            if atual:
+                saidas.append((atual, nome_edid(edid)))
+            atual = m.group(1) if m.group(2) == 'connected' else None
+            edid, a_ler = '', False
+            continue
+        if re.match(r'^\s+EDID:\s*$', ln):
+            a_ler = True
+            continue
+        if a_ler:
+            s = ln.strip()
+            if re.fullmatch(r'[0-9a-fA-F]+', s):
+                edid += s
+            else:
+                a_ler = False
+    if atual:
+        saidas.append((atual, nome_edid(edid)))
+    return saidas
+
+
+def nome_x_de(lig_wl):
+    """HDMI-A-2 → HDMI-2 (o nome que o X costuma dar); DVI-I-1, VGA-1 ficam iguais"""
+    return lig_wl.replace('HDMI-A-', 'HDMI-').replace('DisplayPort-', 'DP-')
+
+
+def decidir(saidas, casa, nouveau):
+    """→ (principal, {ligação X: (x, y)} ou None, motivo)"""
+    ligadas = [s[0] for s in saidas]
+    nome_de = dict(saidas)
+    cfg = os.path.join(casa, '.config/carinaeos') if casa else ''
+    p_wl = ler(os.path.join(cfg, 'ecra-principal-wl')).strip() if cfg else ''
+    p_x = ler(os.path.join(cfg, 'ecra-principal')).strip() if cfg else ''
+    try:
+        telas = json.loads(ler(os.path.join(cfg, 'telas-wl.json')) or '{}') if cfg else {}
+    except ValueError:
+        telas = {}
+    if not isinstance(telas, dict):
+        telas = {}
+
+    # o nome do monitor principal, pelas Telas
+    nome_p = ''
+    for chave in telas:
+        n = chave_itens(chave).get(p_wl, '')
+        if n:
+            nome_p = n
+            break
+
+    principal, motivo = None, ''
+    if nome_p:
+        cands = [o for o in ligadas if nome_de.get(o) == nome_p]
+        if len(cands) > 1:   # o mesmo monitor em duas ligações: a de nome parecido primeiro
+            cands.sort(key=lambda o: o not in (nome_x_de(p_wl), p_wl))
+        if cands:
+            principal, motivo = cands[0], 'pelo nome do monitor (%s, nas Telas %s)' % (nome_p, p_wl)
+    if not principal and p_wl:
+        for o in (nome_x_de(p_wl), p_wl):
+            if o in ligadas:
+                principal, motivo = o, 'pelo nome da ligação (%s)' % p_wl
+                break
+    if not principal and p_x in ligadas:
+        principal, motivo = p_x, 'pelo ecra-principal do X11 (%s)' % p_x
+    if not principal and nouveau:
+        h = [o for o in ligadas if o.startswith('HDMI')]
+        if h:
+            principal, motivo = h[0], 'arranque nouveau: o primeiro HDMI'
+    if not principal:
+        return None, None, 'não encontrei o monitor principal (Telas: %r / %r); fica como o X decidiu' % (p_wl, nome_p)
+
+    # posições gravadas nas Telas para estes monitores (pelos nomes; os ecrãs sem nome, ex. HEADLESS, não contam)
+    nomes_ligados = sorted(nome_de[o] for o in ligadas)
+    posicoes, melhor = None, -1
+    if '' not in nomes_ligados and len(set(nomes_ligados)) == len(nomes_ligados):
+        for chave, lista in telas.items():
+            itens = chave_itens(chave)
+            if sorted(n for n in itens.values() if n) != nomes_ligados or not isinstance(lista, list):
+                continue
+            pos_nome = {}
+            for e in lista:
+                n = itens.get(e.get('nome', ''), '')
+                if n and e.get('ativo', True):
+                    pos_nome[n] = (int(e.get('x', 0)), int(e.get('y', 0)))
+            if len(pos_nome) != len(nomes_ligados):
+                continue
+            pontos = (p_wl in itens) * 2 + all(nome_x_de(c) in ligadas for c, n in itens.items() if n)
+            if pontos > melhor:
+                melhor = pontos
+                mx = min(x for x, _ in pos_nome.values())
+                my = min(y for _, y in pos_nome.values())
+                posicoes = {o: (pos_nome[nome_de[o]][0] - mx, pos_nome[nome_de[o]][1] - my) for o in ligadas}
+    return principal, posicoes, motivo
+
+
+def main():
+    if not SIMULAR and os.path.exists('/usr/share/sddm/scripts/Xsetup') and os.access('/usr/share/sddm/scripts/Xsetup', os.X_OK):
+        subprocess.run(['/usr/share/sddm/scripts/Xsetup'])
+    try:
+        texto = subprocess.run(['xrandr', '--prop'], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        reg('xrandr não correu: %s' % e)
+        return
+    saidas = saidas_x(texto)
+    reg('saídas ligadas: %s' % ', '.join('%s (%s)' % (o, n or 'sem nome') for o, n in saidas))
+    if len(saidas) < 2:
+        reg('só um monitor: nada a fazer')
+        return
+    nouveau = 'carinaeos.nouveau' in ler('/proc/cmdline').split()
+    principal, posicoes, motivo = decidir(saidas, casa_do_usuario(), nouveau)
+    reg('principal: %s — %s' % (principal, motivo))
+    if not principal:
+        return
+    args = ['xrandr']
+    if posicoes:
+        for o, _n in saidas:
+            args += ['--output', o, '--auto', '--pos', '%dx%d' % posicoes[o]]
+            if o == principal:
+                args.append('--primary')
+    else:
+        args += ['--output', principal, '--auto', '--primary', '--pos', '0x0']
+        ant = principal
+        for o, _n in saidas:
+            if o != principal:
+                args += ['--output', o, '--auto', '--right-of', ant]
+                ant = o
+    reg('comando: %s' % ' '.join(args))
+    if not SIMULAR:
+        r = subprocess.run(args, capture_output=True, text=True)
+        reg('resultado: %s %s' % (r.returncode, (r.stderr or '').strip()))
+
+
+try:
+    main()
+except Exception as e:   # o ecrã de entrada tem de aparecer sempre, aconteça o que acontecer aqui
+    reg('erro: %r' % e)
+gravar_registo()
+sys.exit(0)

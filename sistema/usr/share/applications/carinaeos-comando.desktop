@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Comando
+Name=Nebulosa
 GenericName=Pesquisa rápida
 Comment=Aplicativos, arquivos, comandos, contas, área de transferência e o estado do computador (Ctrl+Espaço)
 Exec=carinaeos-comando

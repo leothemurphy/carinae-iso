@@ -1,7 +1,7 @@
 /*
     CarinaeOS — a barra de cima no visual Lótus: clara, em pílulas.
     Esquerda: o logo (menu do sistema), a data e a hora (calendário), as áreas de trabalho.
-    Centro: a cápsula com a app ativa. Direita: monitores, bateria, rede, velocidade da rede, som e desligar.
+    Centro: o monitor do PC (processador, memória, temperatura). Direita: monitores, bateria, rede e som (uma pílula), velocidade da rede e desligar.
     As janelinhas (calendário, central de ajustes, menu) são as de sempre: os mesmos componentes da barra antiga.
     SPDX-License-Identifier: GPL-2.0-or-later
 */
@@ -92,6 +92,30 @@ Window {
         font.pixelSize: 11
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
     }
+    // símbolos de traço, desenhados aqui (o tema de ícones tinha versões coloridas que, pintadas
+    // de uma cor só, ficavam um quadrado cheio: o monitor e a rede pareciam o mesmo ícone)
+    component Simbolo: Image {
+        property string nome: ""
+        property color cor: barra.corTexto
+        width: 16; height: 16
+        sourceSize: Qt.size(32, 32)
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        readonly property string tinta: cor.toString().substring(0, 7)
+        readonly property var desenhos: ({
+            "monitor": '<rect x="3" y="4" width="18" height="12" rx="2.2"/><path d="M9 20h6M12 16v4"/>',
+            "wifi": '<path d="M2.5 9.2a14 14 0 0 1 19 0M5.6 12.6a9.4 9.4 0 0 1 12.8 0M8.8 15.9a4.8 4.8 0 0 1 6.4 0"/><circle cx="12" cy="19.3" r="1.4" fill="TINTA" stroke="none"/>',
+            "cabo": '<rect x="9" y="2.8" width="6" height="5.6" rx="1.2"/><rect x="2.8" y="15.6" width="6" height="5.6" rx="1.2"/><rect x="15.2" y="15.6" width="6" height="5.6" rx="1.2"/><path d="M12 8.4v3.6M5.8 15.6V12h12.4v3.6"/>',
+            "semrede": '<path d="M2.5 9.2a14 14 0 0 1 19 0M5.6 12.6a9.4 9.4 0 0 1 12.8 0M8.8 15.9a4.8 4.8 0 0 1 6.4 0" opacity="0.45"/><path d="M4 3.5l16 17"/>',
+            "som0": '<path d="M3.5 9.3h3.8l4.9-4v13.4l-4.9-4H3.5z" fill="TINTA"/><path d="M16 9.4l5 5.2M21 9.4l-5 5.2"/>',
+            "som1": '<path d="M3.5 9.3h3.8l4.9-4v13.4l-4.9-4H3.5z" fill="TINTA"/><path d="M15.6 9.6a3.4 3.4 0 0 1 0 4.8"/>',
+            "som2": '<path d="M3.5 9.3h3.8l4.9-4v13.4l-4.9-4H3.5z" fill="TINTA"/><path d="M15.6 9.6a3.4 3.4 0 0 1 0 4.8M18.2 7.2a7 7 0 0 1 0 9.6"/>',
+            "som3": '<path d="M3.5 9.3h3.8l4.9-4v13.4l-4.9-4H3.5z" fill="TINTA"/><path d="M15.6 9.6a3.4 3.4 0 0 1 0 4.8M18.2 7.2a7 7 0 0 1 0 9.6M20.7 4.8a10.6 10.6 0 0 1 0 14.4"/>'
+        })
+        source: nome === "" ? "" : "data:image/svg+xml;utf8," + encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="' + tinta +
+            '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+            (desenhos[nome] || "").split("TINTA").join(tinta) + '</svg>')
+    }
     component Icone: C.Icon {
         width: 16; height: 16
         isMask: true
@@ -144,7 +168,7 @@ Window {
             }
         }
 
-        // áreas de trabalho: 1 2 3…
+        // áreas de trabalho: 1 2 3… — a que tem nome (Renomear…) mostra o nome em vez do número
         Pilula {
             id: pilAreas
             width: filaAreas.width + 10
@@ -159,14 +183,21 @@ Window {
                         id: ar
                         required property int index
                         readonly property bool esta: index === Sistema.area
-                        width: 24; height: 22; radius: 7
+                        // o nome que o Leo deu à área ("" = não tem: fica o número)
+                        readonly property string nomeProprio: { Sistema.shell; const t = Areas.da(Sistema, ar.index).nome; return t ? String(t).trim() : ""; }
+                        width: nomeProprio ? Math.min(120, rotulo.implicitWidth + 16) : 24
+                        height: 22; radius: 7
+                        Behavior on width { NumberAnimation { duration: 150 } }
                         color: esta ? barra.corLilasClaro : (ma.containsMouse ? Qt.rgba(0.49, 0.30, 1, 0.12) : "transparent")
                         border.width: esta ? 1 : 0
                         border.color: Qt.rgba(0.49, 0.30, 1, 0.35)
                         Behavior on color { ColorAnimation { duration: 150 } }
                         Text {
+                            id: rotulo
                             anchors.centerIn: parent
-                            text: ar.index + 1
+                            width: ar.nomeProprio ? Math.min(implicitWidth, 104) : implicitWidth
+                            elide: Text.ElideRight
+                            text: ar.nomeProprio || (ar.index + 1)
                             color: ar.esta ? (barra.escuro ? "#ffffff" : "#3b1f9e") : barra.corTexto
                             font.pixelSize: 12
                             font.weight: ar.esta ? Font.Bold : Font.Medium
@@ -187,33 +218,94 @@ Window {
     }
 
     // ================================ CENTRO =========================================================
+    // o monitor do PC: processador, memória e temperatura (lidos do /proc e do /sys a cada 2 s, como o widget
+    // «Estado do PC»; não custa nada). O nome da área passou para a pílula das áreas. Clique: abre o Monitor.
+    component Medidor: Row {
+        id: med
+        property string nome
+        property real valor: 0          // 0..1
+        property string texto
+        property color cor: barra.corLilas
+        spacing: 6
+        Text { anchors.verticalCenter: parent.verticalCenter; text: med.nome; color: barra.corSuave
+               font.pixelSize: 10; font.weight: Font.DemiBold; font.letterSpacing: 0.6 }
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30; height: 5; radius: 2.5
+            color: barra.escuro ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0.16, 0.15, 0.25, 0.12)
+            Rectangle {
+                width: Math.max(3, parent.width * Math.min(1, Math.max(0, med.valor))); height: parent.height; radius: 2.5
+                color: med.valor >= 0.9 ? "#ef5b6b" : (med.valor >= 0.75 ? "#f0a33a" : med.cor)
+                Behavior on width { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+            }
+        }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: med.texto; color: barra.corTexto
+               width: Math.max(implicitWidth, 28); font.pixelSize: 12; font.weight: Font.DemiBold; font.features: { "tnum": 1 } }
+    }
     Rectangle {
         id: capsula
         anchors.centerIn: parent
-        // o nome da área de trabalho em que se está (o das Configurações › Áreas, ou "Área N")
-        readonly property string nome: { Sistema.shell; return Areas.nome(Sistema, Sistema.area); }
-        width: Math.max(72, Math.min(barra.width * 0.3, textoCapsula.implicitWidth + 36))
-        height: 22
-        radius: 11
-        color: barra.escuro ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.35)
+        property var antes: null
+        property real cpu: 0
+        property real ram: 0
+        property string ramTexto: ""
+        property string sensor: ""
+        property real temp: -1
+        function ler() {
+            const st = (Sistema.lerTexto("/proc/stat") || "").split("\n")[0].trim().split(/\s+/).slice(1).map(Number);
+            if (st.length >= 4) {
+                const ocioso = st[3] + (st[4] || 0);
+                const total = st.reduce((a, b) => a + b, 0);
+                if (antes) {
+                    const dt = total - antes.total;
+                    if (dt > 0) cpu = Math.max(0, Math.min(1, 1 - (ocioso - antes.ocioso) / dt));
+                }
+                antes = { total: total, ocioso: ocioso };
+            }
+            const mi = {};
+            for (const l of (Sistema.lerTexto("/proc/meminfo") || "").split("\n")) {
+                const m = l.match(/^(\w+):\s+(\d+)/);
+                if (m) mi[m[1]] = Number(m[2]);
+            }
+            if (mi.MemTotal) {
+                const usado = mi.MemTotal - (mi.MemAvailable || mi.MemFree || 0);
+                ram = usado / mi.MemTotal;
+                ramTexto = (usado / 1048576).toFixed(1).replace(".", ",") + " GB";
+            }
+            if (sensor) {
+                const t = Number((Sistema.lerTexto(sensor) || "").trim());
+                temp = t > 0 ? t / 1000 : -1;
+            }
+        }
+        Component.onCompleted: {
+            Sistema.correr("for d in /sys/class/hwmon/hwmon*; do n=$(cat $d/name 2>/dev/null); case $n in coretemp|k10temp|zenpower|cpu_thermal|soc_thermal|acpitz) [ -r $d/temp1_input ] && { echo $d/temp1_input; exit 0; };; esac; done; "
+                           + "for z in /sys/class/thermal/thermal_zone*; do t=$(cat $z/type 2>/dev/null); case $t in x86_pkg_temp|cpu*|acpitz) echo $z/temp; exit 0;; esac; done",
+                           function (s) { capsula.sensor = (s || "").trim().split("\n")[0] || ""; capsula.ler(); });
+        }
+        Timer { interval: 2000; running: barra.ligada; repeat: true; triggeredOnStart: true; onTriggered: capsula.ler() }
+
+        width: filaMon.implicitWidth + 30
+        height: 24
+        radius: 12
+        color: maMon.containsMouse ? (barra.escuro ? Qt.rgba(1, 1, 1, 0.11) : Qt.rgba(1, 1, 1, 0.6))
+                                   : (barra.escuro ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.35))
         border.width: 1.5
         border.color: Qt.rgba(0.49, 0.30, 1, 0.55)
-        Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        Text {
-            id: textoCapsula
+        Row {
+            id: filaMon
             anchors.centerIn: parent
-            width: Math.min(implicitWidth, parent.width - 20)
-            text: capsula.nome
-            elide: Text.ElideRight
-            color: barra.escuro ? "#cbbcff" : "#4a2fb8"
-            font.pixelSize: 12
-            font.weight: Font.DemiBold
-            font.letterSpacing: 0.4
+            spacing: 16
+            Medidor { nome: "CPU"; valor: capsula.cpu; texto: Math.round(capsula.cpu * 100) + "%"; cor: barra.corLilas }
+            Medidor { nome: "RAM"; valor: capsula.ram; texto: capsula.ramTexto || "—"; cor: "#34c38f" }
+            Medidor { visible: capsula.temp > 0; nome: "TEMP"; valor: Math.min(1, capsula.temp / 100)
+                      texto: Math.round(capsula.temp) + "°"; cor: "#f0a33a" }
         }
         MouseArea {
+            id: maMon
             anchors.fill: parent
+            hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: Sistema.alternarMesa()     // mostrar a área de trabalho / voltar
+            onClicked: Sistema.executar("carinaeos-monitor desempenho")
         }
     }
 
@@ -241,6 +333,11 @@ Window {
             visible: bandeja.implicitWidth > 4
             width: bandeja.implicitWidth + 12
             height: barra.alturaPilula
+            // muitos ícones de segundo plano são brancos (Claude, Discord, Steam…): no modo claro
+            // ficam num vidro escuro, para se verem sempre
+            color: barra.escuro ? (sobre ? barra.corPilulaSobre : barra.corPilula)
+                                : (sobre ? Qt.rgba(0.20, 0.17, 0.32, 0.86) : Qt.rgba(0.16, 0.14, 0.26, 0.78))
+            border.color: barra.escuro ? barra.corBordaPilula : Qt.rgba(1, 1, 1, 0.35)
             IconesBandeja { id: bandeja; anchors.centerIn: parent; height: parent.height }
         }
 
@@ -249,7 +346,7 @@ Window {
             width: linhaTela.width + 22
             height: barra.alturaPilula
             Row { id: linhaTela; anchors.centerIn: parent; spacing: 6
-                Icone { source: "video-display" }
+                Simbolo { nome: "monitor" }
                 Seta {}
             }
             MouseArea { anchors.fill: parent; onClicked: Sistema.executar("carinae-telas-wl") }
@@ -286,28 +383,42 @@ Window {
             }
         }
 
-        // rede (Wi-Fi ou cabo): a central de ajustes de sempre
+        // rede e som numa pílula só: abre a central de ajustes (Wi-Fi, Bluetooth, som, brilho…).
+        // Roda do rato = volume; botão do meio = silenciar. (Antes eram duas pílulas que abriam a mesma coisa.)
         Pilula {
             id: pilRede
             property string tipo: ""          // "wifi", "cabo" ou ""
+            property real nivel: -1
+            property bool mudo: false
+            function lerSom() {
+                Sistema.correr("wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null", function (s) {
+                    const m = s.match(/Volume:\s*([\d.]+)/);
+                    pilRede.nivel = m ? parseFloat(m[1]) : -1;
+                    pilRede.mudo = s.indexOf("MUTED") !== -1;
+                });
+            }
+            Timer { interval: 3000; running: true; repeat: true; triggeredOnStart: true; onTriggered: pilRede.lerSom() }
             width: linhaRede.width + 22
             height: barra.alturaPilula
             function ler() {
-                Sistema.correr("LC_ALL=C nmcli -t -f TYPE,STATE device 2>/dev/null", function (s) {
-                    let t = "";
-                    for (const l of s.split("\n")) {
-                        const c = l.split(":");
-                        if (c[1] === "connected") {
-                            if (c[0] === "wifi") { t = "wifi"; break; }
-                            if (c[0] === "ethernet") t = "cabo";
-                        }
-                    }
-                    pilRede.tipo = t;
-                });
+                // 17/12: a ligação por onde se sai para a internet, lida do núcleo (antes abria o nmcli)
+                let t = "", melhor = Infinity;
+                for (const l of (Sistema.lerTexto("/proc/net/route") || "").split("\n").slice(1)) {
+                    const c = l.trim().split(/\s+/);
+                    if (c.length < 8 || c[1] !== "00000000" || c[7] !== "00000000") continue;
+                    const placa = /^(wl|en|eth|usb)/.test(c[0]);
+                    const peso = Number(c[6]) + (placa ? 0 : 1e9);       // uma VPN só conta se não houver mais nada
+                    if (peso < melhor) { melhor = peso; t = /^wl/.test(c[0]) ? "wifi" : "cabo"; }
+                }
+                pilRede.tipo = t;
             }
             Timer { interval: 10000; running: true; repeat: true; triggeredOnStart: true; onTriggered: pilRede.ler() }
             Row { id: linhaRede; anchors.centerIn: parent; spacing: 6
-                Icone { source: pilRede.tipo === "wifi" ? "network-wireless" : pilRede.tipo === "cabo" ? "network-wired" : "network-offline" }
+                Simbolo { nome: pilRede.tipo === "wifi" ? "wifi" : pilRede.tipo === "cabo" ? "cabo" : "semrede" }
+                Simbolo {
+                    nome: pilRede.mudo || pilRede.nivel <= 0 ? "som0" : pilRede.nivel < 0.34 ? "som1"
+                        : pilRede.nivel < 0.67 ? "som2" : "som3"
+                }
                 Seta {}
             }
             Central {
@@ -316,7 +427,17 @@ Window {
                 anchors.fill: parent
                 opacity: 0
             }
-            MouseArea { anchors.fill: parent; onClicked: central.abrir() }
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                onClicked: (ev) => {
+                    if (ev.button === Qt.MiddleButton)
+                        Sistema.correr("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", function () { pilRede.lerSom(); });
+                    else central.abrir();
+                }
+                onWheel: (ev) => Sistema.correr("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%" + (ev.angleDelta.y > 0 ? "+" : "-"),
+                                                function () { pilRede.lerSom(); })
+            }
         }
 
         // velocidade da rede (MB/s, a soma de receber e enviar)
@@ -348,42 +469,6 @@ Window {
                 }
             }
             MouseArea { anchors.fill: parent; onClicked: Sistema.executar("carinaeos-monitor") }
-        }
-
-        // som: clique = central de ajustes (volume e saída), roda = mais/menos, botão do meio = silenciar
-        Pilula {
-            id: pilSom
-            property real nivel: -1
-            property bool mudo: false
-            width: linhaSom.width + 22
-            height: barra.alturaPilula
-            function ler() {
-                Sistema.correr("wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null", function (s) {
-                    const m = s.match(/Volume:\s*([\d.]+)/);
-                    pilSom.nivel = m ? parseFloat(m[1]) : -1;
-                    pilSom.mudo = s.indexOf("MUTED") !== -1;
-                });
-            }
-            Timer { interval: 3000; running: true; repeat: true; triggeredOnStart: true; onTriggered: pilSom.ler() }
-            Row { id: linhaSom; anchors.centerIn: parent; spacing: 6
-                Icone {
-                    source: pilSom.mudo || pilSom.nivel <= 0 ? "audio-volume-muted"
-                          : pilSom.nivel < 0.34 ? "audio-volume-low"
-                          : pilSom.nivel < 0.67 ? "audio-volume-medium" : "audio-volume-high"
-                }
-                Seta {}
-            }
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                onClicked: (ev) => {
-                    if (ev.button === Qt.MiddleButton)
-                        Sistema.correr("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", function () { pilSom.ler(); });
-                    else central.abrir();
-                }
-                onWheel: (ev) => Sistema.correr("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%" + (ev.angleDelta.y > 0 ? "+" : "-"),
-                                                function () { pilSom.ler(); })
-            }
         }
 
         // desligar

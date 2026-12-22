@@ -188,6 +188,7 @@ def janela():
             self._passo, self._log, self._erro, self._feito, self._reiniciar = '', [], '', False, False
             self._p = None
             self._casa, self._destinos, self._arquivo, self._medindo = -1, [], '', False
+            self._confirmar = False   # depois de atualizar: «Pronto» só se a lista ficar mesmo vazia
             self.ler()
 
         lista = Property('QVariantList', lambda s: s._lista, notify=mudou)
@@ -267,6 +268,12 @@ def janela():
                 self._lista = json.loads(bytes(p.readAllStandardOutput()).decode() or '[]')
             except ValueError:
                 self._lista = []
+            if self._confirmar:
+                self._confirmar = False
+                if self._feito and self._lista:
+                    self._feito = False
+                    nomes = ', '.join(a['nome'] for a in self._lista[:6]) + ('…' if len(self._lista) > 6 else '')
+                    self._erro = 'A atualização acabou, mas ficaram %d por atualizar (%s). Veja os detalhes.' % (len(self._lista), nomes)
             self._pontos = pontos()
             self._lendo = False
             self.mudou.emit()
@@ -318,6 +325,7 @@ def janela():
 
         @Slot()
         def atualizar(self):
+            self._confirmar = True
             self._correr(['sistema'])
 
         @Slot()

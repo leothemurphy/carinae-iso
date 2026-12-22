@@ -9,6 +9,9 @@ Window {
     id: janela
     // a área útil (sem a barra de cima nem a Dock) vem do Python: é aí que as zonas contam
     readonly property var area: zonas.area
+    // no Wayland um programa não escolhe onde fica: o editor ocupa o ecrã inteiro e as zonas ficam no
+    // retângulo da área útil (que a Gravidade-wl diz onde está); no X11 a janela já é a área útil
+    readonly property bool emCheio: zonas.wayland
     x: area[0]; y: area[1]; width: area[2]; height: area[3]
     visible: true
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
@@ -19,10 +22,28 @@ Window {
     readonly property real passo: 0.025          // as zonas encaixam numa grelha de 2,5 %
     property var zs: []                            // [{x, y, w, h}] em frações
     property int escolhida: -1
+    // a zona a ser arrastada/redimensionada: {i, x, y, w, h}. A lista (zs) só muda ao largar — mudá-la a
+    // cada movimento refazia todas as zonas e a que estava agarrada perdia o rato
+    property var arr: null
 
     function arred(v) { return Math.max(0, Math.min(1, Math.round(v / passo) * passo)); }
     function copiar() { return zs.map(z => ({ x: z.x, y: z.y, w: z.w, h: z.h })); }
     function carregar(l) { zs = l.map(z => ({ x: z[0], y: z[1], w: z[2], h: z[3] })); escolhida = -1; }
+    // ao largar: a zona encaixa na grelha de 2,5 % (enquanto se arrasta, segue o rato)
+    function encaixar(i, tamanho) {
+        const l = copiar(), z = l[i];
+        if (!z || !arr || arr.i !== i) return;
+        z.x = arr.x; z.y = arr.y; z.w = arr.w; z.h = arr.h;
+        arr = null;
+        if (tamanho) {
+            z.w = Math.max(0.05, Math.min(1 - z.x, arred(z.x + z.w) - z.x));
+            z.h = Math.max(0.05, Math.min(1 - z.y, arred(z.y + z.h) - z.y));
+        } else {
+            z.x = Math.max(0, Math.min(1 - z.w, arred(z.x)));
+            z.y = Math.max(0, Math.min(1 - z.h, arred(z.y)));
+        }
+        zs = l;
+    }
     function guardar() {
         if (zonas.gravar(zs.map(z => [z.x, z.y, z.w, z.h]))) Qt.quit();
     }
@@ -41,7 +62,8 @@ Window {
     // o arranque comum das apps encolhe as janelas maiores do que o ecrã: este editor ocupa-o de propósito
     Timer {
         interval: 60; running: true
-        onTriggered: { janela.x = janela.area[0]; janela.y = janela.area[1]; janela.width = janela.area[2]; janela.height = janela.area[3]; janela.requestActivate(); }
+        onTriggered: {
+            if (janela.emCheio) { janela.showFullScreen(); janela.requestActivate(); return; } janela.x = janela.area[0]; janela.y = janela.area[1]; janela.width = janela.area[2]; janela.height = janela.area[3]; janela.requestActivate(); }
     }
 
     Shortcut { sequences: ["Escape"]; onActivated: Qt.quit() }
@@ -50,13 +72,19 @@ Window {
 
     // o fundo: escurece o ecrã e mostra a grelha (de 10 em 10 %)
     Rectangle { anchors.fill: parent; color: Tema.rgba(0.05, 0.04, 0.09, 0.62) }
+    MouseArea { anchors.fill: parent }          // fora da área útil (barra, Dock) os cliques não fazem nada
+    Item {
+    id: quadro
+    readonly property var u: janela.emCheio && zonas.util.length === 4 ? zonas.util : [0, 0, janela.width, janela.height]
+    x: u[0]; y: u[1]; width: u[2]; height: u[3]
+    Rectangle { anchors.fill: parent; color: "transparent"; border.width: janela.emCheio ? 1 : 0; border.color: Tema.rgba(1, 1, 1, 0.18) }
     Repeater {
         model: 9
-        delegate: Rectangle { required property int index; x: (index + 1) * janela.width / 10; width: 1; height: janela.height; color: Tema.rgba(1, 1, 1, 0.05) }
+        delegate: Rectangle { required property int index; x: (index + 1) * quadro.width / 10; width: 1; height: quadro.height; color: Tema.rgba(1, 1, 1, 0.05) }
     }
     Repeater {
         model: 9
-        delegate: Rectangle { required property int index; y: (index + 1) * janela.height / 10; height: 1; width: janela.width; color: Tema.rgba(1, 1, 1, 0.05) }
+        delegate: Rectangle { required property int index; y: (index + 1) * quadro.height / 10; height: 1; width: quadro.width; color: Tema.rgba(1, 1, 1, 0.05) }
     }
 
     // desenhar uma zona nova: arrastar no vazio
@@ -74,7 +102,7 @@ Window {
         }
         onReleased: (r) => {
             aDesenhar = false;
-            const W = janela.width, H = janela.height;
+            const W = quadro.width, H = quadro.height;
             let x1 = janela.arred(Math.min(x0, r.x) / W), y1 = janela.arred(Math.min(y0, r.y) / H);
             let x2 = janela.arred(Math.max(x0, r.x) / W), y2 = janela.arred(Math.max(y0, r.y) / H);
             novo.width = 0; novo.height = 0;
@@ -99,10 +127,11 @@ Window {
             required property var modelData
             required property int index
             readonly property bool esta: index === janela.escolhida
-            x: modelData.x * janela.width + 5
-            y: modelData.y * janela.height + 5
-            width: modelData.w * janela.width - 10
-            height: modelData.h * janela.height - 10
+            readonly property var g: janela.arr && janela.arr.i === index ? janela.arr : modelData
+            x: g.x * quadro.width + 5
+            y: g.y * quadro.height + 5
+            width: g.w * quadro.width - 10
+            height: g.h * quadro.height - 10
             radius: 14
             color: esta ? Tema.rgba(1, 0.71, 0.43, 0.24) : Tema.rgba(1, 1, 1, 0.08)
             border.width: esta ? 3 : 2
@@ -114,7 +143,7 @@ Window {
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: zona.index + 1
                        color: zona.esta ? Tema.c("#ffd29e") : Tema.rgba(1, 1, 1, 0.75); font.pixelSize: Math.min(56, zona.height / 4); font.weight: Font.DemiBold }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
-                       text: Math.round(zona.modelData.w * 100) + " % × " + Math.round(zona.modelData.h * 100) + " %"
+                       text: Math.round(zona.g.w * 100) + " % × " + Math.round(zona.g.h * 100) + " %"
                        color: Tema.rgba(1, 1, 1, 0.5); font.pixelSize: 12 }
             }
             // mover
@@ -128,12 +157,12 @@ Window {
                 onPositionChanged: (r) => {
                     if (!antes) return;
                     const p = mapToItem(null, r.x, r.y);
-                    const l = janela.copiar(), z = l[zona.index];
-                    z.x = Math.max(0, Math.min(1 - z.w, janela.arred(antes.x + (p.x - px) / janela.width)));
-                    z.y = Math.max(0, Math.min(1 - z.h, janela.arred(antes.y + (p.y - py) / janela.height)));
-                    janela.zs = l;
+                    janela.arr = { i: zona.index, w: antes.w, h: antes.h,
+                                   x: Math.max(0, Math.min(1 - antes.w, antes.x + (p.x - px) / quadro.width)),
+                                   y: Math.max(0, Math.min(1 - antes.h, antes.y + (p.y - py) / quadro.height)) };
                 }
-                onReleased: antes = null
+                onReleased: { if (antes) janela.encaixar(zona.index, false); antes = null; }
+                onCanceled: { antes = null; janela.arr = null; }
             }
             // redimensionar (o canto de baixo, à direita)
             Rectangle {
@@ -153,12 +182,12 @@ Window {
                     onPositionChanged: (r) => {
                         if (!antes) return;
                         const p = mapToItem(null, r.x, r.y);
-                        const l = janela.copiar(), z = l[zona.index];
-                        z.w = Math.max(0.05, Math.min(1 - z.x, janela.arred(antes.x + antes.w + (p.x - px) / janela.width) - z.x));
-                        z.h = Math.max(0.05, Math.min(1 - z.y, janela.arred(antes.y + antes.h + (p.y - py) / janela.height) - z.y));
-                        janela.zs = l;
+                        janela.arr = { i: zona.index, x: antes.x, y: antes.y,
+                                       w: Math.max(0.05, Math.min(1 - antes.x, antes.w + (p.x - px) / quadro.width)),
+                                       h: Math.max(0.05, Math.min(1 - antes.y, antes.h + (p.y - py) / quadro.height)) };
                     }
-                    onReleased: antes = null
+                    onReleased: { if (antes) janela.encaixar(zona.index, true); antes = null; }
+                    onCanceled: { antes = null; janela.arr = null; }
                 }
             }
             // apagar
@@ -175,6 +204,8 @@ Window {
             }
         }
     }
+
+    }   // quadro
 
     // a barra de cima: modelos prontos, ajuda e os botões
     Rectangle {

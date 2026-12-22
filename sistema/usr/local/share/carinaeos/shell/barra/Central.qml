@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import CarinaeOS.Base
 import CarinaeOS.Compat as C
 import "file:///usr/local/share/carinaeos/comum/tema"
+import "irpara.js" as IrPara
 
 Item {
     id: central
@@ -277,8 +278,14 @@ Item {
                                              : Qt.formatDate(new Date(linhaHist.modelData.hora), "d/M");
                                     }
                                 }
-                                MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton | Qt.MiddleButton
-                                            onClicked: Notificacoes.apagarDoHistorico(linhaHist.modelData.id) }
+                                // clique: vai ao app que avisou; botão direito ou do meio: apaga o aviso
+                                MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: (r) => {
+                                                if (r.button !== Qt.LeftButton) { Notificacoes.apagarDoHistorico(linhaHist.modelData.id); return; }
+                                                painel.visible = false;
+                                                IrPara.irPara(linhaHist.modelData, Sistema, null, Qt.platform.pluginName.indexOf("wayland") === 0);
+                                            } }
                             }
                         }
                         Text {

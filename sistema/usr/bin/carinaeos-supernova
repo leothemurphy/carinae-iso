@@ -1,2 +1,4 @@
 #!/bin/sh
-exec python3 /usr/share/carinaeos/supernova/supernova.py "$@"
+# A Supernova acabou (06/12/2026): tudo o que ela tinha está nas Configurações (Aparência, Dock, Janelas,
+# Mouse e touchpad, Telas). Quem ainda a chamar abre as Configurações.
+exec carinaeos-configuracoes "${1:-aparencia}"

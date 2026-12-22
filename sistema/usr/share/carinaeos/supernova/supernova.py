@@ -18,6 +18,12 @@ import mods as M  # noqa: E402
 from PySide6.QtCore import Property, QObject, Signal, Slot  # noqa: E402
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
+# o que já passou para as Configurações deixa de aparecer na Supernova (a Supernova vai acabar, 05/12/2026)
+NAS_CONFIGURACOES = {'cursor'}
+
+
+def _lista():
+    return [m for m in M.lista() if m['id'] not in NAS_CONFIGURACOES]
 DOCK_JSON = os.path.expanduser('~/.config/carinaeos-dock.json')
 
 
@@ -35,13 +41,13 @@ class Supernova(QObject):
 
     def __init__(self):
         super().__init__()
-        self._mods = M.lista()
+        self._mods = _lista()
         self._ocupado = ''
         self._msg = ''
         self._feito.connect(self._recarregar)
 
     def _recarregar(self):
-        self._mods = M.lista()
+        self._mods = _lista()
         self._ocupado = ''
         self.mudou.emit()
 

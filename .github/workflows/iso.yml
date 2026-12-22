@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['VERSAO', 'construir.sh', 'config/**', 'ao-vivo/**', 'sistema/**', 'arte/**', 'auto/**', 'ferramentas/verificar-iso.sh', 'ferramentas/testar-arranque.sh', '.github/workflows/iso.yml']
+    paths: ['VERSAO', 'construir.sh', 'config/**', 'ao-vivo/**', 'apps-proprias/**', 'sistema/**', 'arte/**', 'auto/**', 'ferramentas/verificar-iso.sh', 'ferramentas/testar-arranque.sh', '.github/workflows/iso.yml']
 
 permissions:
   contents: write

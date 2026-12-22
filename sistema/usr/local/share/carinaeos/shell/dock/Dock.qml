@@ -346,6 +346,27 @@ PlasmoidItem {
             Areas.mudar(Sistema, n, function (a) { a.launchers = copia; });
         }
     }
+    // um app desinstalado sai da Dock de TODAS as áreas (c = só o nome do .desktop)
+    function chaveLanc(u) {
+        let c = String(u || "");
+        if (c.startsWith("applications:")) c = c.substring(13);
+        const b = c.lastIndexOf("/");
+        return b === -1 ? c : c.substring(b + 1);
+    }
+    function tirarDeTodas(c) {
+        const l = tasksModel.launcherList;
+        for (let i = 0; i < l.length; ++i)
+            if (chaveLanc(l[i]) === c) tasksModel.requestRemoveLauncher(l[i]);
+        const g = Array.from(Plasmoid.configuration.launchers);
+        const g2 = g.filter(x => chaveLanc(x) !== c);
+        if (g2.length !== g.length) Plasmoid.configuration.launchers = g2;
+        for (let n = 1; n < Areas.MAX; ++n) {
+            const a = Areas.daArquivo(Sistema, n);
+            if (Array.isArray(a.launchers) && a.launchers.some(x => chaveLanc(x) === c))
+                Areas.mudar(Sistema, n, function (ar) { ar.launchers = ar.launchers.filter(x => dock.chaveLanc(x) !== c); });
+        }
+        console.log("Dock: saiu", c, "(desinstalado)");
+    }
     // os apps fixados na Dock de uma área (para o "Enviar para a Dock" do Launchpad)
     function nomeArea(n) { return Areas.nome(Sistema, n); }
     function lancadoresDe(n) {
@@ -509,13 +530,17 @@ PlasmoidItem {
         connectedSources: []
         onNewData: (fonte, dados) => {
             disconnectSource(fonte);
-            const txt = (dados["stdout"] || "").trim();
-            const partes = txt.split("\n===FILA===\n");
-            const fila = (partes[1] || "").split("\n").filter(l => l.trim() !== "");
+            // a resposta: [configuração]  ===FILA===  [apps a pôr]  ===TIRAR===  [apps a tirar]
+            // (antes partia-se por "\n===FILA===\n" depois de um trim(), que comia esse "\n": a fila nunca era lida)
+            const txt = dados["stdout"] || "";
+            const iF = txt.indexOf("===FILA==="), iT = txt.indexOf("===TIRAR===");
+            const linhas = (t) => t.split("\n").map(l => l.trim()).filter(l => l !== "");
+            const fila = iF === -1 ? [] : linhas(txt.substring(iF + 10, iT === -1 ? txt.length : iT));
             for (const url of fila) {
                 if (tasksModel.launcherPosition(url) === -1) tasksModel.requestAddLauncher(url);
             }
-            const cfg = (partes[0] || "").replace("===FILA===", "").trim();
+            for (const c of (iT === -1 ? [] : linhas(txt.substring(iT + 11)))) dock.tirarDeTodas(c);
+            const cfg = (iF === -1 ? txt : txt.substring(0, iF)).trim();
             if (!cfg || cfg === dock.ultimaConfig) return;
             dock.ultimaConfig = cfg;
             try {
@@ -549,13 +574,14 @@ PlasmoidItem {
         triggeredOnStart: true
         onTriggered: leitor.connectSource("cat \"$HOME/.config/carinaeos-dock.json\" 2>/dev/null; true")
     }
-    // 30 s: a fila de "Adicionar à Dock" (mexe em ficheiros e arranca processos)
+    // 10 s: as filas de "Adicionar à Dock" e de "tirar da Dock" (o instalador e o desinstalar usam-nas)
     Timer {
-        interval: 30000
+        interval: 10000
         running: !dock.ampliado
         repeat: true
         onTriggered: leitor.connectSource("echo; echo ===FILA===; "
-            + "f=\"$HOME/.cache/carinaeos/dock-adicionar\"; [ -s \"$f\" ] && { cat \"$f\"; rm -f \"$f\"; }; true")
+            + "f=\"$HOME/.cache/carinaeos/dock-adicionar\"; [ -s \"$f\" ] && { cat \"$f\"; rm -f \"$f\"; }; "
+            + "echo ===TIRAR===; g=\"$HOME/.cache/carinaeos/dock-tirar\"; [ -s \"$g\" ] && { cat \"$g\"; rm -f \"$g\"; }; true")
     }
 
     // ---- Launchpad: estrela da Dock e tecla Meta ----------------------------
@@ -564,6 +590,8 @@ PlasmoidItem {
         dock: dock
         visualParent: estrela
     }
+    // (a janela da Dock não se esconde com o lançador aberto: Configurações › Dock › Esconder e aparecer com o rato)
+    readonly property bool lancadorAberto: lancador.visible
     function abrirMenu(): void {
         lancador.toggle();
     }

@@ -1,6 +1,6 @@
 /*
     CarinaeOS — os avisos dos apps (notificações) no canto de cima à direita do ecrã principal,
-    por baixo dos lembretes da Agenda. Rato por cima: o aviso espera. Clique: abre o app.
+    por baixo dos lembretes da Agenda. Rato por cima: o aviso espera. Clique: leva ao que avisou (irpara.js).
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 import QtQuick
@@ -9,6 +9,7 @@ import QtCore
 import CarinaeOS.Base
 import CarinaeOS.Compat as C
 import "../barra"
+import "../barra/irpara.js" as IrPara
 import "file:///usr/local/share/carinaeos/comum/tema"
 
 Window {
@@ -74,12 +75,9 @@ Window {
                 id: rato
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: cartao.modelData.temPadrao ? Qt.PointingHandCursor : Qt.ArrowCursor
+                cursorShape: Qt.PointingHandCursor
                 onContainsMouseChanged: Notificacoes.segurar(cartao.modelData.id, containsMouse)
-                onClicked: {
-                    if (cartao.modelData.temPadrao) Notificacoes.acao(cartao.modelData.id, "default");
-                    else Notificacoes.fechar(cartao.modelData.id);
-                }
+                onClicked: IrPara.irPara(cartao.modelData, Sistema, Notificacoes, Qt.platform.pluginName.indexOf("wayland") === 0)
             }
 
             Row {

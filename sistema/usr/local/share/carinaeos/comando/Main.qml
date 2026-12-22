@@ -7,7 +7,7 @@ import QtQuick.Window
 
 Window {
     id: janela
-    title: "CarinaeOS — Pesquisa"
+    title: "Nebulosa"
     width: 680
     height: 520
     color: "transparent"
@@ -178,7 +178,7 @@ Window {
                     background: Item {}
                     color: janela.texto
                     font.pixelSize: 14
-                    placeholderText: comando.modo === "clip" ? "Procurar no que copiou…" : "Pesquisar aplicativos..."
+                    placeholderText: comando.modo === "clip" ? "Procurar no que copiou…" : "Pergunte ou procure… (ex.: limpar espaço, o pc está lento)"
                     placeholderTextColor: janela.escuro ? Qt.rgba(0.93, 0.92, 0.97, 0.45) : Qt.rgba(0.14, 0.13, 0.23, 0.5)
                     selectByMouse: true
                     selectionColor: Qt.rgba(0.49, 0.30, 1, 0.35)

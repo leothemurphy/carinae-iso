@@ -2,6 +2,7 @@
 # CarinaeOS - pôr qualquer aplicativo, pasta ou arquivo na Dock.
 #   carinaeos-dock-adicionar CAMINHO...            -> põe na fila; a Dock adiciona em ~1 s
 #   carinaeos-dock-adicionar --imprimir CAMINHO... -> só escreve o endereço do lançador (usado pela Dock)
+#   carinaeos-dock-adicionar --tirar APP.desktop...  -> tira esse app da Dock de todas as áreas (ao desinstalar)
 # Pastas e arquivos ganham um pequeno lançador em ~/.local/share/applications/carinaeos-dock-*.desktop
 import hashlib
 import os
@@ -11,6 +12,7 @@ import sys
 HOME = os.path.expanduser('~')
 APPS = os.path.join(HOME, '.local/share/applications')
 FILA = os.path.join(HOME, '.cache/carinaeos/dock-adicionar')
+TIRAR = os.path.join(HOME, '.cache/carinaeos/dock-tirar')
 ICONES_PASTA = {'DESKTOP': 'user-desktop', 'DOCUMENTS': 'folder-documents', 'DOWNLOAD': 'folder-downloads',
                 'MUSIC': 'folder-music', 'PICTURES': 'folder-pictures', 'VIDEOS': 'folder-videos',
                 'PUBLICSHARE': 'folder-publicshare', 'TEMPLATES': 'folder-templates'}
@@ -43,9 +45,9 @@ def icone_arquivo(p):
 
 
 def lancador(caminho):
-    caminho = os.path.abspath(os.path.expanduser(caminho))
-    if caminho.startswith('applications:'):
+    if caminho.startswith('applications:'):          # antes do abspath (que o estragava: /pasta/applications:…)
         return caminho
+    caminho = os.path.abspath(os.path.expanduser(caminho))
     if caminho.endswith('.desktop') and os.path.isfile(caminho):
         return 'file://' + caminho
     if not os.path.exists(caminho):
@@ -69,6 +71,14 @@ def lancador(caminho):
 
 def main():
     args = sys.argv[1:]
+    if args[:1] == ['--tirar']:
+        # só o nome do .desktop (a Dock compara pelo nome, venha ele como applications: ou file://)
+        nomes = [os.path.basename(a.split('applications:')[-1]) for a in args[1:] if a.endswith('.desktop')]
+        if nomes:
+            os.makedirs(os.path.dirname(TIRAR), exist_ok=True)
+            with open(TIRAR, 'a', encoding='utf-8') as f:
+                f.write(''.join(n + '\n' for n in nomes))
+        return
     imprimir = '--imprimir' in args
     urls = [u for u in (lancador(a) for a in args if a != '--imprimir') if u]
     if imprimir:

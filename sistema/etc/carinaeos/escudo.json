@@ -1,5 +1,5 @@
 {
- "ligado": true,
+ "ligado": false,
  "listas": [
   {
    "url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
@@ -10,15 +10,21 @@
    "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt",
    "nome": "HaGeZi Pro — mais forte (recomendada por muitos)",
    "ligada": true
+  },
+  {
+   "url": "https://raw.githubusercontent.com/zangadoprojets/pi-hole-blocklist/main/youtube.txt",
+   "nome": "",
+   "ligada": true
   }
  ],
  "permitidos": [],
  "bloqueados": [],
  "regexBloqueio": [],
  "regexPermitido": [],
- "servidores": "auto",
+ "servidores": "google",
  "servidoresProprios": [],
  "rede": true,
  "pausaAte": 0,
- "atualizarDias": 7
+ "atualizarDias": 7,
+ "horarios": {}
 }

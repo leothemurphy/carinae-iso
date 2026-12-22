@@ -1,38 +1,38 @@
-// CarinaeOS - fastfetch com a estrela e as informações do CarinaeOS
+// CarinaeOS - fastfetch com o lótus e as informações do CarinaeOS
+// (linhas curtas, para não passarem para a linha de baixo num terminal normal)
 {
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
   "logo": {
     "type": "file-raw",
     "source": "/usr/share/carinaeos/marca/fastfetch-logo.ans",
-    "width": 44,
-    "height": 21,
+    "width": 40,
+    "height": 22,
     "padding": { "top": 1, "left": 1, "right": 3 }
   },
   "display": {
     "separator": "  ",
-    "color": { "keys": "38;5;215", "title": "38;5;230" },
-    "key": { "width": 14 }
+    "color": { "keys": "38;2;184;156;255", "title": "38;2;232;220;255" },
+    "key": { "width": 13 }
   },
   "modules": [
     "title",
-    { "type": "custom", "format": "\u001b[38;5;204m✦ CarinaeOS 1.0" },
+    { "type": "custom", "format": "\u001b[38;2;184;156;255m❀ \u001b[38;2;205;180;255mCarinaeOS" },
     "break",
-    { "type": "os", "key": "Sistema", "format": "{pretty-name} {arch}" },
+    { "type": "os", "key": "Sistema", "format": "{pretty-name}" },
     { "type": "command", "key": "Núcleo", "text": "uname -r | sed -E 's/\\+deb[0-9]+//; s/-amd64//; s/^/Linux /'" },
-    { "type": "host", "key": "Computador" },
+    { "type": "host", "key": "Computador", "format": "{name}" },
     { "type": "uptime", "key": "Ligado há" },
-    { "type": "packages", "key": "Programas" },
+    { "type": "packages", "key": "Programas", "format": "{all}" },
     { "type": "de", "key": "Ambiente" },
-    { "type": "wm", "key": "Janelas" },
-    { "type": "display", "key": "Tela" },
+    { "type": "wm", "key": "Janelas", "format": "{pretty-name}" },
+    { "type": "display", "key": "Tela", "format": "{width}x{height} @ {refresh-rate} Hz" },
     { "type": "command", "key": "Terminal", "text": "if [ -n \"$KONSOLE_VERSION\" ]; then echo 'Terminal Carinae'; else basename \"$(ps -o comm= -p $(ps -o ppid= -p $PPID) 2>/dev/null || echo $TERM)\"; fi" },
     "break",
-    { "type": "cpu", "key": "Processador" },
-    { "type": "gpu", "key": "Vídeo" },
+    { "type": "command", "key": "Processador", "text": "n=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1 | sed -E 's/\\((R|TM|tm|r)\\)//g; s/ CPU//; s/ @.*//; s/ +/ /g'); echo \"$n ($(nproc) núcleos)\" | cut -c1-42" },
+    { "type": "command", "key": "Vídeo", "text": "lspci -mm 2>/dev/null | awk -F'\"' '/VGA|3D|Display/ {print $4 \"|\" $6}' | while IFS='|' read -r v n; do v=${v%% *}; case \"$n\" in *\\[*\\]*) n=${n##*[}; n=${n%%]*};; *Integrated*|*Core\\ Processor*) n='integrada';; esac; echo \"$v $n\"; done | sed -E 's/^Advanced /AMD /' | cut -c1-30 | paste -sd '+' | sed 's/+/ + /g'" },
     { "type": "memory", "key": "Memória" },
-    { "type": "disk", "key": "Disco", "folders": "/" },
-    { "type": "battery", "key": "Bateria" },
-    { "type": "localip", "key": "Rede" },
+    { "type": "disk", "key": "Disco", "folders": "/", "format": "{size-used} / {size-total} ({size-percentage})" },
+    { "type": "localip", "key": "Rede", "format": "{ipv4}" },
     "break",
     "colors"
   ]

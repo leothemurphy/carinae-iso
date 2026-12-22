@@ -1,0 +1,21 @@
+#!/bin/sh
+# CarinaeOS - as apps próprias de código fechado: Carinae Planilha e Carinae Dossiê (pelos repositórios
+# delas, assinados: a ISO instalada continua a receber as versões novas) e o Avanti (o .deb compilado,
+# leothemurphy/avanti). Só programas já compilados: o código delas nunca entra na ISO.
+# Se alguma não ficar instalada, a construção PÁRA (não sai uma ISO sem elas).
+set -e
+export DEBIAN_FRONTEND=noninteractive
+for k in planilha:D765A9C87C6FF55F315911AE9C1AD96840F6EE71 dossie:50822BA491843ACAB47F8195C66F68A3D474FFE1; do
+  n=${k%%:*}; f=${k#*:}
+  got=$(gpg --show-keys --with-colons /usr/share/keyrings/carinaeos-$n.gpg 2>/dev/null | awk -F: '/^fpr/{print $10; exit}')
+  [ "$got" = "$f" ] || { echo "ERRO: a chave do repositório $n não é a certa ($got)"; exit 1; }
+done
+apt-get update -q
+apt-get install -y -q carinae-planilha carinae-dossie
+apt-get install -y -q /var/cache/carinaeos-iso/avanti_*_amd64.deb python3-cryptography libnotify-bin
+rm -rf /var/cache/carinaeos-iso
+for p in carinae-planilha carinae-dossie avanti; do
+  v=$(dpkg-query -W -f '${Version}' "$p" 2>/dev/null) || { echo "ERRO: $p não ficou instalado"; exit 1; }
+  echo "app própria: $p $v"
+done
+apt-get clean

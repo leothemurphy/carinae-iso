@@ -1,0 +1,23 @@
+#!/bin/bash
+# CarinaeOS — apaga as sobras do utilizador na /tmp (que fica na memória: tudo o que lá está gasta RAM).
+# Só ficheiros DESTE utilizador, sem uso há mais de 1 dia (nem lidos nem mudados), e depois as pastas que
+# ficaram vazias. Não toca em sockets, nas pastas do sistema nem nos ficheiros de outros utilizadores.
+#   carinae-limpar-tmp            limpa
+#   carinae-limpar-tmp --ver      só mostra o que apagaria
+set -u
+U=$(id -u)
+ver=0; [ "${1:-}" = "--ver" ] && ver=1
+antes=$(df -m --output=used /tmp | tail -1 | tr -d ' ')
+filtro=(/tmp -xdev -mindepth 1 -user "$U" -not -path '/tmp/.X11-unix*' -not -path '/tmp/.ICE-unix*'
+        -not -path '/tmp/systemd-private-*' -not -path '/tmp/ssh-*' -not -path '/tmp/.X*-lock')
+if [ "$ver" = 1 ]; then
+    find "${filtro[@]}" -type f -atime +0 -mtime +0 -printf '%s\t%p\n' 2>/dev/null \
+        | awk -F'\t' '{t+=$1; print} END{printf "== total: %.0f MB\n", t/1048576}'
+    exit 0
+fi
+find "${filtro[@]}" -type f -atime +0 -mtime +0 -delete 2>/dev/null
+find "${filtro[@]}" -type l -mtime +0 -delete 2>/dev/null
+# pastas vazias criadas há mais de 1 dia (a data de criação: apagar o que tinham muda a data de mudança)
+find "${filtro[@]}" -depth -type d -empty -not -newerBt '1 day ago' -delete 2>/dev/null
+depois=$(df -m --output=used /tmp | tail -1 | tr -d ' ')
+echo "carinae-limpar-tmp: /tmp ${antes} MB -> ${depois} MB"

@@ -2,7 +2,7 @@
 # CarinaeOS — VARREDURA COMPLETA do sistema para a ISO ficar 100% igual a este PC.
 # SÓ LÊ: não muda nada no sistema. Corre como administrador só para conseguir LER tudo.
 #   sudo bash varrer.sh   (no PC de referência)
-# Resultado (para o Claude): ~/carinaeos-correcoes/iso/varredura.tar.gz e varredura-resumo.txt
+# Resultado (para o Claude): ~/CarinaeOS/6-ISO-e-GitHub/iso/varredura.tar.gz e varredura-resumo.txt
 #
 # O que junta:
 #  1) todos os ficheiros do sistema que NÃO vieram de nenhum pacote Debian (o que o CarinaeOS acrescentou)
@@ -14,13 +14,13 @@ set -u
 export LC_ALL=C
 U=${SUDO_USER:-leo}
 CASA=$(getent passwd "$U" | cut -d: -f6)
-DEST="$CASA/carinaeos-correcoes/iso"
+DEST="$CASA/CarinaeOS/6-ISO-e-GitHub/iso"
 T=$(mktemp -d)
 mkdir -p "$DEST" "$T/v"
 echo "A varrer o sistema… (2 a 5 minutos)"
 
 # o que NUNCA sai do PC (segredos e coisas de cada máquina)
-FORA='^/etc/(shadow|gshadow|passwd|group|subuid|subgid|sudoers|machine-id|hostname|hosts|fstab|crypttab|mtab|adjtime|resolv\.conf|ld\.so\.cache|\.pwd\.lock)|^/etc/ssh/ssh_host_|^/etc/ssl/private|^/etc/NetworkManager/system-connections|^/etc/wireguard|^/etc/openvpn|^/etc/timeshift|^/etc/samba/(private|.*\.tdb)|^/etc/cups/(ppd|classes|printers|subscriptions)|\.(key|pem|p12|kdbx)$|^/etc/(shadow|gshadow|passwd|group)-|^/var/lib/carinaeos/fantasmas|/__pycache__/|\.pyc$|icon-theme\.cache$|/mimeinfo\.cache$|^/etc/\.|/gschemas\.compiled$|^/etc/apparmor\.d/cache|^/etc/udev/hwdb\.bin|^/usr/lib/modules/|^/usr/src/|^/usr/share/mime/|^/usr/lib/x86_64-linux-gnu/gdk-pixbuf.*loaders\.cache|^/usr/lib/locale/locale-archive|^/etc/alternatives/|^/usr/share/info/dir|^/etc/ld\.so\.conf\.d/x86_64|^/usr/local/share/fonts/.*\.uuid|\.uuid$|^/var/lib/flatpak|^/etc/lvm/(archive|backup)|^/etc/initramfs-tools/conf\.d/resume'
+FORA='^/etc/(shadow|gshadow|passwd|group|subuid|subgid|sudoers|machine-id|hostname|hosts|fstab|crypttab|mtab|adjtime|resolv\.conf|ld\.so\.cache|\.pwd\.lock)|^/etc/ssh/ssh_host_|^/etc/ssl/private|^/etc/NetworkManager/system-connections|^/etc/wireguard|^/etc/openvpn|^/etc/timeshift|^/etc/samba/(private|.*\.tdb)|^/etc/cups/(ppd|classes|printers|subscriptions)|\.(key|pem|p12|kdbx)$|^/etc/(shadow|gshadow|passwd|group)-|^/var/lib/carinaeos/fantasmas|/__pycache__/|\.pyc$|icon-theme\.cache$|/mimeinfo\.cache$|^/etc/\.|/gschemas\.compiled$|^/etc/apparmor\.d/cache|^/etc/udev/hwdb\.bin|^/usr/lib/modules/|^/usr/src/|^/usr/share/mime/|^/usr/lib/x86_64-linux-gnu/gdk-pixbuf.*loaders\.cache|^/usr/lib/locale/locale-archive|^/etc/alternatives/|^/usr/share/info/dir|^/etc/ld\.so\.conf\.d/x86_64|^/usr/local/share/fonts/.*\.uuid|\.uuid$|^/var/lib/flatpak|^/etc/lvm/(archive|backup)|^/etc/initramfs-tools/conf\.d/resume|^/etc/carinaeos/.*\.cred$|^/usr/local/share/avanti/|^/usr/local/bin/avanti$|^/var/lib/carinaeos/limpeza-arquivo/|/dosdevices/'
 
 # 1) ficheiros que nenhum pacote instalou
 # (com o /usr unido, um pacote que diz /lib/x tem o ficheiro em /usr/lib/x: contam os dois)
@@ -56,14 +56,18 @@ done
 ls -la "$CASA"/.config/carinaeos > "$T/v/definicoes-lista.txt" 2>&1
 ls -la /etc/skel /etc/skel/.config 2>/dev/null > "$T/v/skel-lista.txt"
 
-# o arquivo: as cópias dos ficheiros. Ficam SÓ na lista (sem cópia): os maiores de 60 MB, o /opt e os
+# o arquivo: as cópias dos ficheiros. Ficam SÓ na lista (sem cópia): os maiores de 60 MB, o /opt (menos os
+# programas do CarinaeOS, /opt/carinae-*) e os
 # módulos de Python/Node instalados à mão (são de terceiros; a ISO instala-os pela lista).
 cat "$T/v/sem-pacote.txt" "$T/v/mudados.txt" | sort -u > "$T/candidatos.txt"
 xargs -d '\n' -a "$T/candidatos.txt" stat -c '%F|%s|%n' 2>/dev/null \
   | awk -F'|' '$1 ~ /link/ || $2 < 62914560 {sub(/^[^|]*\|[^|]*\|/, ""); print}' \
-  | grep -vE '^/opt/|^/usr/local/lib/python[0-9.]*/|^/usr/(local/)?lib/node_modules/|^/usr/lib/jvm/' > "$T/levar.txt"
+  | grep -vE '^/usr/local/lib/python[0-9.]*/|^/usr/(local/)?lib/node_modules/|^/usr/lib/jvm/' \
+  | awk '!/^\/opt\// || /^\/opt\/carinae-/' > "$T/levar.txt"
 xargs -d '\n' -a "$T/candidatos.txt" stat -c '%s %n' 2>/dev/null | awk '$1 >= 62914560' > "$T/v/grandes-de-fora.txt"
-xargs -d '\n' -a "$T/levar.txt" md5sum 2>/dev/null > "$T/v/md5.txt"
+# só ficheiros normais: um atalho para um dispositivo (/dev/ttyS0, um disco) prendia o md5sum para sempre
+xargs -d '\n' -a "$T/levar.txt" stat -c '%F|%n' 2>/dev/null | awk -F'|' '$1 == "regular file" || $1 == "regular empty file" {sub(/^[^|]*\|/, ""); print}' > "$T/normais.txt"
+xargs -d '\n' -a "$T/normais.txt" timeout -s KILL 600 md5sum 2>/dev/null > "$T/v/md5.txt"
 xargs -d '\n' -a "$T/levar.txt" stat -c '%a %U:%G %s %n' 2>/dev/null > "$T/v/permissoes.txt"
 tar -czf "$DEST/varredura.tar.gz" -C "$T" v -C / -T <(sed 's#^/##' "$T/levar.txt") 2>"$DEST/varredura-avisos.txt"
 

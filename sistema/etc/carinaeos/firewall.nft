@@ -3,6 +3,9 @@
 # Só aceita estes serviços de endereços da rede local (192.168.x.x, 10.x.x.x, 172.16-31.x.x, IPv6 local):
 #   SSH (22) · partilha de pastas Samba (139, 445, 137-138) + wsdd2 (3702, 5355, 5357) · KDE Connect (1714-1764)
 #   mDNS/Avahi (5353) · MPD (6600) e PhoneBoxAgent (8766) do Home Assistant · Escudo para a casa (DNS 53)
+#   Documentos › Entregar por QR (8767; só há quem responda enquanto a janela do QR está aberta)
+#   iPad/S20 como monitor: wayvnc (5900) e Sunshine/Moonlight (47984, 47989, 48010 TCP; 47998-48000, 48002, 48010 UDP)
+#   Avanti: a ponte com o telemóvel (47123). A página de configuração do Sunshine (47990) só abre neste PC.
 # Ligações que este PC abre (internet, atualizações…) continuam a funcionar.
 # Desligar:  sudo systemctl disable --now carinaeos-firewall
 table inet carinaeos_firewall
@@ -48,6 +51,11 @@ table inet carinaeos_firewall {
         tcp dport 22 accept                                          # SSH
         tcp dport { 139, 445 } accept                                # partilha de pastas (Samba)
         tcp dport 5901 accept   # acesso remoto (wayvnc): so a rede de casa
+        tcp dport 5900 accept                                        # iPad/S20 como monitor (wayvnc)
+        tcp dport { 47984, 47989, 48010 } accept                     # Sunshine (Moonlight no iPad)
+        udp dport { 47998-48000, 48002, 48010 } accept
+        tcp dport 47123 accept                                       # Avanti: ponte com o telemóvel
+        udp dport 47123 accept
         udp dport { 137, 138 } accept                                # nomes NetBIOS (Samba)
         tcp dport { 3702, 5355, 5357 } accept                        # wsdd2: o PC aparece na rede do Windows
         udp dport { 3702, 5355 } accept
@@ -55,6 +63,7 @@ table inet carinaeos_firewall {
         udp dport 1714-1764 accept
         udp dport 5353 accept                                        # mDNS (Avahi, KDE Connect)
         tcp dport { 6600, 8766 } accept                              # MPD e PhoneBoxAgent (Home Assistant)
+        tcp dport 8767 accept                                        # Documentos › Entregar por QR (só enquanto há uma entrega)
         tcp dport 53 accept                                          # Escudo para a casa toda
         udp dport 53 accept
     }

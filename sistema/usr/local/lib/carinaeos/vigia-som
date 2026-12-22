@@ -1,53 +1,112 @@
 #!/bin/bash
-# CarinaeOS — vigia do som. Em alguns PCs (ex.: Intel Haswell com som pelo HDMI/DisplayPort) o controlador
-# da placa de som "encrava": a saída diz que está a tocar mas não sai som nenhum, e só volta ao recarregar
-# o controlador (reiniciar o PipeWire não chega; o Tube fica a "carregar" porque espera pelo som).
-# Este vigia vê, de 5 em 5 segundos, se alguma saída está "a tocar" com o ponteiro parado. Se estiver
-# parada 10 segundos, recarrega o controlador e o som das pessoas com sessão aberta (~3 s, sem perguntar).
+# CarinaeOS — vigia do som, versão SUAVE (15/12/2026; 16/12: o «start» volta a religar o som).
+# O som pelo HDMI da Intel (Haswell) encrava: a saída diz que está a tocar mas o ponteiro da placa pára.
+# Medido a 15/12 (diagnostico-som/20261215-221939): 11 encravamentos em 2 minutos, e TODOS destravaram
+# só com «adormecer e acordar» a saída (pactl suspend-sink), sem reiniciar o PipeWire. Assim os programas
+# (navegador, Tube) continuam ligados e o som volta em ~2 s, em vez de ficarem mudos até sair da sessão.
+#   1.º  parada 2 s  -> adormece e acorda as saídas de som (suave, os programas não dão por nada)
+#   2.º  3 tentativas suaves seguidas sem efeito -> desliga e liga só essa placa de som, com o PipeWire sempre vivo
+#   3.º  só se nem assim voltar -> recarrega tudo (o método antigo: os programas abertos ficam mudos até reabrirem)
+# 16/12: passo 2 novo (o método antigo calou o Tube e o Claude às 23:25) e leitura direta, sem lançar um awk por
+#        segundo por cada saída de som.
 # Registo: journalctl -u carinaeos-vigia-som   (e /var/log/carinaeos-vigia-som.log)
 LOG=/var/log/carinaeos-vigia-som.log
-declare -A antes parado
-ultima=0
+declare -A antes parado falhas
+ultima_forte=0
+medio_preso=0
+ASOUND=${ASOUND:-/proc/asound} SYS=${SYS:-/sys}      # (outras pastas só nos ensaios)
 reg(){ echo "$(date '+%d/%m %H:%M:%S') $*" | tee -a "$LOG"; }
 
-recuperar() {
-    local agora=$(date +%s)
-    (( agora - ultima < 30 )) && return          # no máximo uma vez a cada 30 s
-    ultima=$agora
-    reg "som parado em $1: a recarregar o controlador e o som"
-    local donos=$(ps -o user= -C pipewire 2>/dev/null | sort -u)
-    for u in $donos; do
-        runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") systemctl --user stop \
-            pipewire.socket pipewire-pulse.socket pipewire pipewire-pulse wireplumber filter-chain 2>/dev/null
+como_dono() {   # corre um comando como cada pessoa em $DONOS (ou quem tem o PipeWire aberto)
+    local u
+    for u in ${DONOS:-$(ps -o user= -C pipewire 2>/dev/null | sort -u)}; do
+        runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") "$@" 2>/dev/null
     done
+}
+
+suave() {
+    reg "som parado em $1: a adormecer e acordar as saídas (suave)"
+    local u s
+    for u in $(ps -o user= -C pipewire 2>/dev/null | sort -u); do
+        export XDG_RUNTIME_DIR=/run/user/$(id -u "$u")
+        for s in $(runuser -u "$u" -- env XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR pactl list short sinks 2>/dev/null \
+                   | awk '$2 ~ /^alsa_output/ {print $2}'); do
+            runuser -u "$u" -- env XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR pactl suspend-sink "$s" 1
+            sleep 0.5
+            runuser -u "$u" -- env XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR pactl suspend-sink "$s" 0
+        done
+    done
+}
+
+escrever() {   # escrever VALOR FICHEIRO: no máximo 8 s; se o núcleo não responder, não ficamos presos com ele
+    ( echo "$1" > "$2" ) 2>/dev/null & local p=$! i
+    for i in {1..80}; do kill -0 $p 2>/dev/null || { wait $p; return; }; sleep 0.1; done
+    return 9
+}
+
+medio() {      # só a placa que encravou sai e volta a entrar; 0 = voltou
+    local placa=${1#"$ASOUND"/} pci drv
+    placa=${placa%%/*}
+    pci=$(basename "$(readlink -f "$SYS/class/sound/$placa/device" 2>/dev/null)")
+    drv=$SYS/bus/pci/drivers/snd_hda_intel
+    [ "$medio_preso" = 0 ] && [ -e "$drv/$pci" ] && [ -n "$pci" ] || return 1
+    reg "som continua parado em $1: a desligar e ligar só a placa $pci (os programas continuam ligados)"
+    como_dono pactl suspend-sink @DEFAULT_SINK@ 1
+    escrever "$pci" "$drv/unbind"
+    [ $? = 9 ] && { medio_preso=1; reg "  a placa não respondeu: é preciso reiniciar o PC"; return 0; }
     sleep 1
-    local mods=$(lsmod | awk '$1 ~ /^snd_hda_intel$/ {print $1}')
-    if [ -n "$mods" ]; then
+    escrever "$pci" "$drv/bind"; sleep 3
+    como_dono pactl suspend-sink @DEFAULT_SINK@ 0
+    antes=(); parado=()
+    [ -e "$drv/$pci" ] && { reg "  placa $pci de volta"; return 0; }
+    reg "  a placa não voltou sozinha"; return 1
+}
+
+forte() {
+    local agora=$(date +%s)
+    (( agora - ultima_forte < 60 )) && return         # no máximo uma vez por minuto
+    ultima_forte=$agora
+    reg "som continua parado em $1 depois do método suave: a recarregar o controlador e o som"
+    # 16/12: guardar QUEM tinha o PipeWire ANTES de o parar. Antes procurava-se depois da paragem,
+    # já não havia nenhum pipewire a correr, e o «start» não chegava a ninguém: o som ficava desligado.
+    local DONOS
+    DONOS=$(ps -o user= -C pipewire 2>/dev/null | sort -u)
+    [ -n "$DONOS" ] || return
+    como_dono systemctl --user stop pipewire.socket pipewire-pulse.socket pipewire pipewire-pulse wireplumber filter-chain
+    sleep 1
+    if lsmod | grep -q '^snd_hda_intel '; then
         modprobe -r snd_hda_intel 2>>"$LOG" || reg "  não consegui tirar o controlador (alguém o está a usar)"
-        sleep 1
-        modprobe snd_hda_intel 2>>"$LOG"
-        sleep 2
+        sleep 1; modprobe snd_hda_intel 2>>"$LOG"; sleep 2
     fi
-    for u in $donos; do
-        runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") systemctl --user start \
-            pipewire.socket pipewire-pulse.socket pipewire pipewire-pulse wireplumber 2>/dev/null
-    done
+    como_dono systemctl --user start pipewire.socket pipewire-pulse.socket pipewire pipewire-pulse wireplumber
     reg "  som recarregado"
 }
 
 while true; do
-    for f in /proc/asound/card*/pcm*p/sub*/status; do
+    for f in "$ASOUND"/card*/pcm*p/sub*/status; do
         [ -r "$f" ] || continue
-        st=$(awk '/^state/{print $2}' "$f" 2>/dev/null)
+        st="" p=""
+        while read -r a b c; do
+            case $a in state:) st=$b ;; hw_ptr) p=$c ;; hw_ptr:) p=$b ;; closed) break ;; esac
+        done < "$f" 2>/dev/null
         if [ "$st" != RUNNING ]; then antes[$f]=""; parado[$f]=0; continue; fi
-        p=$(awk '/hw_ptr/{print $3}' "$f" 2>/dev/null)
         if [ -n "${antes[$f]}" ] && [ "$p" = "${antes[$f]}" ]; then
             n=$(( ${parado[$f]:-0} + 1 )); parado[$f]=$n
-            if [ "$n" -ge 2 ]; then recuperar "$f"; parado[$f]=0; antes[$f]=""; continue; fi
+            if [ "$n" -ge 2 ]; then
+                if [ "${falhas[$f]:-0}" -ge 4 ]; then
+                    [ "$medio_preso" = 1 ] || forte "$f"
+                    falhas[$f]=0
+                elif [ "${falhas[$f]:-0}" -eq 3 ]; then
+                    medio "$f" || [ "$medio_preso" = 1 ] || forte "$f"
+                    falhas[$f]=4
+                else suave "$f"; falhas[$f]=$(( ${falhas[$f]:-0} + 1 )); fi
+                parado[$f]=0; antes[$f]=""; sleep 1; continue
+            fi
         else
+            [ "${parado[$f]:-0}" -eq 0 ] && [ -n "${antes[$f]}" ] && falhas[$f]=0   # voltou a andar: tudo bem
             parado[$f]=0
         fi
         antes[$f]=$p
     done
-    sleep 5
+    sleep 1
 done

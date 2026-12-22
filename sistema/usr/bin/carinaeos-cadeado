@@ -9,6 +9,15 @@
   carinaeos-cadeado trancar-ambiente|destrancar-ambiente <nome>   (Launchpad)
   carinaeos-cadeado verificar [titulo] [mensagem]   (codigo 0 = senha certa)
   carinaeos-cadeado estado                          (JSON: apps, ambientes, senha)
+  carinaeos-cadeado abrir-silencioso <trancado>     (senha na entrada padrão; escreve o caminho aberto; 2 = senha errada)
+  carinaeos-cadeado trancar-silencioso <caminho>    (senha na entrada padrão; escreve o trancado)
+  carinaeos-cadeado chave-cofre [titulo] [mensagem] (pede a senha; se certa, escreve a chave do Cofre: serve
+                                                    para abrir o perfil cifrado do navegador do Cofre)
+  carinaeos-cadeado mudar-senha                     (entrada: senha atual, senha nova; 2 = senha atual errada)
+  carinaeos-cadeado recuperacao-criar               (entrada: senha atual; escreve o código de recuperação)
+  carinaeos-cadeado recuperar                       (entrada: código, senha nova; 2 = código errado, 3 = não há)
+     (a senha dos apps é também a do Cofre do Documentos; os ficheiros trancados têm cada um a sua senha)
+                                                    (os dois são para o Cofre do Documentos: sem janelas)
 
 Uma pasta trancada fica no mesmo sitio e com o mesmo nome, com o icone de pasta com
 cadeado; so abre com a senha (duplo clique). Por dentro e um arquivo cifrado com GnuPG
@@ -151,6 +160,33 @@ def trancar_um(p, senha):
     return final
 
 
+DADOS = os.environ.get('XDG_DATA_HOME', os.path.expanduser('~/.local/share'))
+COFRE_JSON = os.path.join(DADOS, 'carinaeos/cofre.json')
+COFRE_DIR = os.path.join(DADOS, 'carinaeos/cofre')
+
+
+def cofre_registar(final):
+    """tudo o que se tranca entra no Cofre do Documentos (venha de onde vier)"""
+    try:
+        try:
+            with open(COFRE_JSON, encoding='utf-8') as f:
+                d = json.load(f)
+            if not isinstance(d, dict):
+                d = {}
+        except (OSError, ValueError):
+            d = {}
+        d.setdefault(final, {'tags': []})
+        os.makedirs(os.path.dirname(COFRE_JSON), exist_ok=True)
+        with open(COFRE_JSON, 'w', encoding='utf-8') as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+        os.makedirs(COFRE_DIR, exist_ok=True)
+        lig = os.path.join(COFRE_DIR, os.path.basename(final))
+        if not os.path.lexists(lig):
+            os.symlink(final, lig)
+    except Exception:
+        pass
+
+
 def trancar(caminhos):
     caminhos = [os.path.abspath(p).rstrip('/') for p in caminhos]
     caminhos = [p for p in caminhos if os.path.exists(p) and not e_trancado(p) and not p.endswith(ANTIGO_EXT)]
@@ -166,6 +202,7 @@ def trancar(caminhos):
     for p in caminhos:
         try:
             feitos.append(trancar_um(p, senha))
+            cofre_registar(feitos[-1])
         except Exception as e:
             falhas.append('%s: %s' % (os.path.basename(p), e))
     if feitos:
@@ -599,7 +636,8 @@ def trancar_ambiente(nome, trancar=True):
 
 def estado():
     c = ler_conf()
-    print(json.dumps({'apps': c.get('apps', []), 'ambientes': c.get('ambientes', []), 'senha': 'sal' in c}))
+    print(json.dumps({'apps': c.get('apps', []), 'ambientes': c.get('ambientes', []), 'senha': 'sal' in c,
+                      'recuperacao': bool(c.get('cofre_r')), 'recuperacaoQuando': c.get('recuperacao_quando', '')}))
     return 0
 
 
@@ -629,6 +667,155 @@ def abrir_app(app_id, args):
     if not cmd:
         return 1
     os.execvp(cmd[0], cmd)
+
+
+def _derivar(texto, sal):
+    return hashlib.pbkdf2_hmac('sha256', texto.encode(), bytes.fromhex(sal), 300000)
+
+
+def _xor(a, b):
+    return bytes(x ^ y for x, y in zip(a, b))
+
+
+def _embrulhar(k, segredo):
+    """guarda a chave do Cofre "embrulhada" por um segredo (senha ou código de recuperação)"""
+    sal = os.urandom(16).hex()
+    return {'s': sal, 'x': _xor(k, _derivar(segredo, sal)).hex()}
+
+
+def _desembrulhar(c, emb, segredo):
+    if not emb:
+        return None
+    k = _xor(bytes.fromhex(emb['x']), _derivar(segredo, emb['s']))
+    ok = hmac.compare_digest(hmac.new(k, b'carinae-cofre', 'sha256').hexdigest(), c.get('cofre_h', ''))
+    return k if ok else None
+
+
+def chave_da_senha(c, senha):
+    """chave do Cofre (abre o perfil cifrado do navegador do Cofre). É sempre a mesma: a 1.ª vez tira-se da
+    senha; depois fica guardada embrulhada pela senha (e pelo código de recuperação, se houver), para que mudar
+    a senha ou recuperá-la não obrigue a cifrar tudo de novo. Sem a senha (ou o código) não se consegue."""
+    k = _desembrulhar(c, c.get('cofre_k'), senha) if c.get('cofre_k') else None
+    if k is None:
+        if 'sal_cofre' not in c:
+            c['sal_cofre'] = os.urandom(16).hex()
+        k = _derivar(senha, c['sal_cofre'])
+        c['cofre_k'] = _embrulhar(k, senha)
+        c['cofre_h'] = hmac.new(k, b'carinae-cofre', 'sha256').hexdigest()
+        gravar_conf(c)
+    return k.hex()
+
+
+ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'   # sem 0/O, 1/I: lê-se bem num papel
+
+
+def _codigo_normal(t):
+    return ''.join(ch for ch in t.upper() if ch in ALFABETO)
+
+
+def mudar_senha():
+    atual, nova = _senha_da_entrada(), _senha_da_entrada()
+    c = ler_conf()
+    if not senha_certa(c, atual):
+        return 2
+    if len(nova) < 4:
+        print('a senha nova é curta demais', file=sys.stderr)
+        return 1
+    k = bytes.fromhex(chave_da_senha(c, atual))
+    c['sal'] = os.urandom(16).hex()
+    c['hash'] = hash_senha(nova, c['sal'])
+    c['cofre_k'] = _embrulhar(k, nova)
+    gravar_conf(c)
+    return 0
+
+
+def recuperacao_criar():
+    atual = _senha_da_entrada()
+    c = ler_conf()
+    if not senha_certa(c, atual):
+        return 2
+    k = bytes.fromhex(chave_da_senha(c, atual))
+    cod = ''.join(ALFABETO[b % len(ALFABETO)] for b in os.urandom(30))
+    c['cofre_r'] = _embrulhar(k, cod)
+    import time as _t
+    c['recuperacao_quando'] = _t.strftime('%d/%m/%Y %H:%M')
+    gravar_conf(c)
+    print('-'.join(cod[i:i + 5] for i in range(0, 30, 5)))
+    return 0
+
+
+def recuperar():
+    cod, nova = _codigo_normal(_senha_da_entrada()), _senha_da_entrada()
+    c = ler_conf()
+    if not c.get('cofre_r'):
+        return 3
+    k = _desembrulhar(c, c['cofre_r'], cod)
+    if k is None:
+        return 2
+    if len(nova) < 4:
+        print('a senha nova é curta demais', file=sys.stderr)
+        return 1
+    c['sal'] = os.urandom(16).hex()
+    c['hash'] = hash_senha(nova, c['sal'])
+    c['cofre_k'] = _embrulhar(k, nova)
+    gravar_conf(c)
+    return 0
+
+
+def chave_cofre(titulo, mensagem):
+    c = ler_conf()
+    if 'sal' not in c and not garantir_senha(c):
+        return 1
+    c = ler_conf()
+    if SENHA_DADA is not None:
+        s = SENHA_DADA if senha_certa(c, SENHA_DADA) else None
+    else:
+        e, s = '', None
+        while True:
+            x = pedir_senha(titulo, mensagem, erro=e, botao='Abrir')
+            if x is None:
+                break
+            if senha_certa(c, x):
+                s = x
+                break
+            e = 'Senha incorreta.'
+    if s is None:
+        return 1
+    print(chave_da_senha(c, s), flush=True)
+    return 0
+
+
+def _senha_da_entrada():
+    s = sys.stdin.readline()
+    return s[:-1] if s.endswith('\n') else s
+
+
+def abrir_silencioso(p):
+    p = os.path.abspath(p).rstrip('/')
+    if not e_trancado(p):
+        print('não está trancado', file=sys.stderr)
+        return 1
+    try:
+        print(abrir_um(p, _senha_da_entrada()))
+    except ValueError:
+        return 2
+    except Exception as x:
+        print(str(x), file=sys.stderr)
+        return 1
+    return 0
+
+
+def trancar_silencioso(p):
+    p = os.path.abspath(p).rstrip('/')
+    if not os.path.exists(p) or e_trancado(p):
+        print('não há nada para trancar', file=sys.stderr)
+        return 1
+    try:
+        print(trancar_um(p, _senha_da_entrada()))
+    except Exception as x:
+        print(str(x), file=sys.stderr)
+        return 1
+    return 0
 
 
 def main():
@@ -667,8 +854,21 @@ def main():
         t = resto[0] if resto else 'Digite a senha'
         m = resto[1] if len(resto) > 1 else 'Digite a senha dos aplicativos.'
         return 0 if confirmar(ler_conf(), t, m, 'Abrir') else 1
+    elif acao == 'chave-cofre':
+        return chave_cofre(resto[0] if resto else 'Cofre do CarinaeOS',
+                           resto[1] if len(resto) > 1 else 'Escreva a senha para entrar.')
+    elif acao == 'mudar-senha':
+        return mudar_senha()
+    elif acao == 'recuperacao-criar':
+        return recuperacao_criar()
+    elif acao == 'recuperar':
+        return recuperar()
     elif acao == 'estado':
         return estado()
+    elif acao == 'abrir-silencioso' and resto:
+        return abrir_silencioso(resto[0])
+    elif acao == 'trancar-silencioso' and resto:
+        return trancar_silencioso(resto[0])
     else:
         return 1
     return 0

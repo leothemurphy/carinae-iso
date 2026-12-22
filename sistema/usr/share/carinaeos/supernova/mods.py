@@ -159,7 +159,7 @@ def gerar_picom(esc, backend):
     sombra = SOMBRAS.get(esc.get('sombra', 'ShadowMedium'), (18, 0.42))
     opac = int(esc.get('transparencia', '100')) / 100.0
     dim = 0.0 if esc.get('foco', 'nao') == 'nao' else int(esc['foco']) / 100.0
-    blur = BLUR.get(esc.get('desfoque', '0')) if backend == 'glx' else None
+    blur = None          # o vidro fosco saiu (06/12)
     l = ['# CarinaeOS — compositor (picom 12). Gerado pela Supernova: mude as opções lá, não aqui.',
          'vsync = true;', 'use-damage = true;', 'unredir-if-possible = true;',
          'detect-client-opacity = true;', 'detect-transient = true;', 'corner-radius = 10;']
@@ -195,8 +195,7 @@ def gerar_picom(esc, backend):
             an += [_anim(['hide'], 'disappear', d(.22), scale=0.3), _anim(['show'], 'appear', d(.22), scale=0.3)]
         elif mini == 'suave':
             an += [_anim(['hide'], 'disappear', d(.15), scale=1.0), _anim(['show'], 'appear', d(.15), scale=1.0)]
-        if esc.get('gelatina', 'nao') in GELATINA:
-            an.append(_elastico(esc['gelatina'], vel))
+        # (as janelas de gelatina saíram, 06/12)
     regras = []
     janelas = "(window_type = 'normal' || window_type = 'dialog') && class_g != 'carinae-shell'"
     if an:
@@ -218,7 +217,10 @@ def gerar_picom(esc, backend):
 
 def picom(mudanca):
     """Regenera o picom.conf com a escolha nova e reinicia o picom. Se o picom não arrancar
-    com o ficheiro novo, volta ao anterior (o ambiente nunca fica sem compositor por causa disto)."""
+    com o ficheiro novo, volta ao anterior (o ambiente nunca fica sem compositor por causa disto).
+    No Wayland não há picom: a Gravidade-wl lê o supernova.json (gravado pelo escolher) e muda logo."""
+    if WAYLAND:
+        return True
     import time
     esc = ler_escolhas()
     esc.update(mudanca)
@@ -300,8 +302,8 @@ def _elastico(nivel, vel):
             + 'shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y"; shadow-scale-x = "scale-x"; shadow-scale-y = "scale-y"; }')
 
 
-CURSORES = {'escuro': ('breeze_cursors', 24), 'claro': ('Breeze_Light', 24), 'escuro-grande': ('breeze_cursors', 36),
-            'claro-grande': ('Breeze_Light', 36), 'enorme': ('breeze_cursors', 48)}
+CURSORES = {'escuro': ('CarinaeOS-Cursor', 24), 'claro': ('CarinaeOS-Cursor-Claro', 24), 'escuro-grande': ('CarinaeOS-Cursor', 36),
+            'claro-grande': ('CarinaeOS-Cursor-Claro', 36), 'enorme': ('CarinaeOS-Cursor', 48)}
 
 
 def cursor_existe(tema):
@@ -415,7 +417,22 @@ def a_canto(m):
 
 def a_botoes(m):
     if AMB == 'carinae':
+        # a moldura da Gravidade (X11 e Wayland: as duas releem o gravidade.conf) e os botões que os próprios
+        # programas desenham (GTK 3/4, gsettings, xsettingsd), sempre do mesmo lado
         gravidade('botoes', m if m in ('mac', 'windows', 'fechar') else 'mac')
+        _c(['carinae-aparencia-gtk'])
+        xs = os.path.expanduser('~/.config/xsettingsd/xsettingsd.conf')
+        lay = {'mac': 'close,minimize,maximize:', 'windows': ':minimize,maximize,close', 'fechar': ':close'}.get(m, 'close,minimize,maximize:')
+        try:
+            with open(xs, encoding='utf-8') as f:
+                linhas = [l for l in f.read().splitlines() if not l.startswith('Gtk/DecorationLayout')]
+            linhas.append('Gtk/DecorationLayout "%s"' % lay)
+            with open(xs, 'w', encoding='utf-8') as f:
+                f.write('\n'.join(linhas) + '\n')
+            _c(['pkill', '-HUP', '-x', 'xsettingsd'])
+        except OSError:
+            pass
+        AVISOS.append('Botões mudados ✓ As molduras mudam já; os programas GTK ao serem abertos de novo.')
         return
     if AMB == 'gnome':
         gs('org.gnome.desktop.wm.preferences', 'button-layout',
@@ -792,12 +809,23 @@ def gravar_escolhas(d):
         json.dump(d, f)
 
 
-# na sessão Wayland: o que funciona de verdade (as animações, sombras, transparência e vidro fosco são do picom,
-# que só existe no X11; os botões das janelas da Gravidade-wl ficam sempre à direita)
-ONDE_WAYLAND = {'estilo_dock', 'roda', 'meio', 'mesa', 'cursor', 'noite', 'troca', 'canto', 'achar'}
+# na sessão Wayland: o que funciona de verdade (as animações, a sombra, a transparência e o Foco estelar
+# são feitos pela própria Gravidade-wl desde 06/12, a partir do supernova.json)
+ONDE_WAYLAND = {'estilo_dock', 'roda', 'meio', 'mesa', 'cursor', 'noite', 'troca', 'canto', 'achar', 'botoes',
+                'abrir', 'minimizar', 'sombra', 'transparencia', 'foco', 'velocidade'}
+# o que a Gravidade-wl sabe fazer em cada animação; os outros modelos passam para o mais parecido
+MODELOS_WAYLAND = {'abrir': {'desvanecer', 'tresd', 'nada'}, 'minimizar': {'lampada', 'suave', 'nada'}}
+PARECIDO_WAYLAND = {('abrir', 'zoom'): 'desvanecer', ('abrir', 'supernova'): 'desvanecer',
+                    ('minimizar', 'encolher'): 'suave'}
+
+
+def _wl(ident, modelo):
+    """No Wayland, o modelo que a Gravidade-wl faz de verdade (zoom → desvanecer, encolher → desvanecer)."""
+    return PARECIDO_WAYLAND.get((ident, modelo), modelo) if WAYLAND else modelo
 ONDE = {   # mods que tambem funcionam fora do Plasma
-    'carinae': {'estilo_dock', 'roda', 'meio', 'minimizar', 'abrir', 'botoes', 'sombra', 'transparencia', 'desfoque',
-                'velocidade', 'foco', 'mesa', 'cursor', 'noite', 'troca', 'canto', 'achar', 'gelatina'},
+    # (06/12: o vidro fosco e as janelas de gelatina saíram de vez)
+    'carinae': {'estilo_dock', 'roda', 'meio', 'minimizar', 'abrir', 'botoes', 'sombra', 'transparencia',
+                'velocidade', 'foco', 'mesa', 'cursor', 'noite', 'troca', 'canto', 'achar'},
     'gnome': {'visivel', 'estilo_dock', 'botoes', 'cursor', 'noite', 'velocidade', 'canto'},
     'xfce': {'visivel', 'botoes', 'cursor'},
 }
@@ -839,7 +867,7 @@ def lista():
             continue        # no CarinaeOS só aparece o que funciona
         r = {k: v for k, v in m.items() if k != 'aplicar'}
         r['padrao'] = padrao(m)
-        r['escolhido'] = esc.get(m['id'], r['padrao'])
+        r['escolhido'] = _wl(m['id'], esc.get(m['id'], r['padrao']))
         r['disponivel'] = disponivel
         if AMB == 'carinae':
             mods_ = []
@@ -852,6 +880,8 @@ def lista():
                     continue
                 # no Wayland o tamanho do cursor é o da sessão (24): só a cor muda
                 if WAYLAND and m['id'] == 'cursor' and x['id'] not in ('escuro', 'claro'):
+                    continue
+                if WAYLAND and m['id'] in MODELOS_WAYLAND and x['id'] not in MODELOS_WAYLAND[m['id']]:
                     continue
                 x = dict(x)
                 if (m['id'], x['id']) in DESC_CARINAE:
@@ -873,6 +903,7 @@ def lista():
 
 def escolher(ident, modelo):
     m = next((x for x in MODS if x['id'] == ident), None)
+    modelo = _wl(ident, modelo)
     extra = ['simples'] if (AMB == 'carinae' and ident == 'troca') else []
     if not m or modelo not in [x['id'] for x in m['modelos']] + extra:
         return False
@@ -882,51 +913,6 @@ def escolher(ident, modelo):
     esc = ler_escolhas()
     esc[ident] = modelo
     gravar_escolhas(esc)
-    return True
-
-
-# perfis: um conjunto de modelos de uma vez
-PERFIS = [
-    dict(id='mac', desc_wl='Alt+Tab em grade, canto superior esquerdo para a Visão geral e clicar no papel de parede esconde as janelas.', nome='Mac clássico', icone='carinaeos-estrela',
-         desc='Lâmpada mágica, botões à esquerda e Alt+Tab em grade.',
-         desc_carinae='Zoom ao abrir, janelas a descer para a Dock, botões à esquerda e sombra grande.',
-         escolhas=dict(estilo_dock='fluent', minimizar='lampada', abrir='zoom', botoes='mac', troca='thumbnail_grid',
-                       sombra='ShadowLarge', desfoque='10', mesa='afastar', canto='visao', gelatina='nao', velocidade='1')),
-    dict(id='vista', desc_wl='Alt+Tab em pilha 3D (Flip) e clicar no papel de parede esconde as janelas.', nome='Vista retrô', icone='preferences-desktop-effects',
-         desc='Flip 3D no Alt+Tab, janelas a entrar em 3D e botões à direita.',
-         desc_carinae='Janelas a voar, botões à direita e sombra enorme.',
-         escolhas=dict(estilo_dock='fluent', minimizar='encolher', abrir='tresd', botoes='windows', troca='flipswitch',
-                       sombra='ShadowVeryLarge', desfoque='15', mesa='minimizar', canto='nada', gelatina='nao', velocidade='1')),
-    dict(id='xp', desc_wl='Alt+Tab compacto, Dock sem efeitos e clicar no papel de parede esconde as janelas.', nome='Nostalgia XP', icone='computer',
-         desc='Botões à direita, Alt+Tab compacto e animações rápidas.',
-         desc_carinae='Botões à direita, Dock sem efeitos e animações rápidas.',
-         escolhas=dict(estilo_dock='simples', minimizar='encolher', abrir='desvanecer', botoes='windows', troca='compact',
-                       sombra='ShadowMedium', desfoque='0', mesa='minimizar', canto='nada', gelatina='nao', velocidade='0.5')),
-    dict(id='supernova', desc_wl='Alt+Tab em Cover Flow e canto superior esquerdo para a Visão geral.', nome='Supernova total', icone='carinaeos-supernova',
-         desc='Gelatina, explosão ao fechar, Cover Flow e Foco estelar.',
-         desc_carinae='Explosão ao fechar, vidro fosco forte, Foco estelar e animações lentas.',
-         escolhas=dict(estilo_dock='fluent', minimizar='lampada', abrir='supernova', botoes='mac', troca='coverswitch',
-                       sombra='ShadowLarge', desfoque='15', mesa='afastar', canto='visao', gelatina='3', foco='15', velocidade='1.6')),
-    dict(id='rosepine', desc_wl='Dock só com ícones, Alt+Tab em grade e luz noturna suave.', nome='Rosé Pine', icone='color-management',
-         desc='Tons de rosa e roxo, Dock só com ícones, janelas translúcidas e luz noturna suave.',
-         escolhas=dict(estilo_dock='icones', minimizar='lampada', abrir='desvanecer', botoes='mac', troca='thumbnail_grid',
-                       transparencia='92', noite='4500', gelatina='nao')),
-    dict(id='leve', desc_wl='Dock sem efeitos e Alt+Tab compacto.', nome='Leve e rápido', icone='speedometer',
-         desc='Quase sem efeitos: ideal para computadores mais fracos.',
-         desc_carinae='Quase sem efeitos: ideal para computadores mais fracos.',
-         escolhas=dict(estilo_dock='simples', minimizar='nada', abrir='nada', troca='compact', sombra='ShadowSmall',
-                       desfoque='0', transparencia='100', gelatina='nao', foco='nao', velocidade='0.5')),
-]
-
-
-def aplicar_perfil(ident):
-    p = next((x for x in PERFIS if x['id'] == ident), None)
-    if not p:
-        return False
-    disp = {m['id']: m['disponivel'] for m in lista()}
-    for k, v in p['escolhas'].items():
-        if disp.get(k):
-            escolher(k, v)
     return True
 
 

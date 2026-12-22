@@ -6,15 +6,19 @@ acao=${1:-}
 perguntar=1
 for a in "$@"; do [ "$a" = "--sem-perguntar" ] && perguntar=0; done
 
+# 05/12: a pergunta "tem a certeza?" é o ecrã de desligar da Aurora (o nosso, com a opção já escolhida) — antes
+# era o zenity (uma janela do GNOME). Ao escolher lá, a Aurora chama outra vez este script com --sem-perguntar.
+# Sem a Aurora a responder não se faz nada (nunca desligar/reiniciar sem confirmação).
 confirmar() {
     [ "$perguntar" = 0 ] && return 0
-    command -v zenity >/dev/null || return 0
-    zenity --question --width=360 --title="CarinaeOS" --text="$1" 2>/dev/null
+    if aurora-wl --enviar "desligar $2" >/dev/null 2>&1; then exit 0; fi
+    echo "carinaeos-wl-sessao: a Aurora não respondeu — não fiz \"$2\" sem confirmação" >&2
+    return 1
 }
 
 case "$acao" in
     sair)
-        confirmar "Terminar a sessão Wayland?" || exit 0
+        confirmar "Terminar a sessão?" sair || exit 0
         # a Gravidade-wl sai limpa ao receber SIGTERM (fecha esta sessão; a de hoje continua)
         if [ -n "${CARINAE_WL_PID:-}" ]; then kill -TERM "$CARINAE_WL_PID"; else pkill -TERM -u "$USER" -x gravidade-wl; fi ;;
     bloquear)
@@ -30,9 +34,9 @@ case "$acao" in
     suspender)
         systemctl suspend ;;
     reiniciar)
-        confirmar "Reiniciar o computador?" && systemctl reboot ;;
+        confirmar "Reiniciar o computador?" reiniciar && systemctl reboot ;;
     desligar)
-        confirmar "Desligar o computador?" && systemctl poweroff ;;
+        confirmar "Desligar o computador?" desligar && systemctl poweroff ;;
     *)
         echo "uso: carinaeos-wl-sessao sair|bloquear|suspender|reiniciar|desligar [--sem-perguntar]" >&2
         exit 1 ;;

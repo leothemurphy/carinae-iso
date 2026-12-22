@@ -1,0 +1,214 @@
+#!/usr/bin/python3 -I
+"""CarinaeOS — Armazenamento: a parte que precisa de administrador (corre por pkexec, org.carinaeos.armazenamento).
+
+Só aceita estas ações, e nunca caminhos de fora: o que apaga é sempre calculado aqui dentro.
+    armazenamento-root lote ACAO[,ACAO...]     antes pacotes diario registos arquivo restos flatpak
+    armazenamento-root trim PONTO              otimiza o SSD montado em PONTO
+    armazenamento-root trim-semanal            liga o fstrim.timer
+    armazenamento-root reservado PONTO PCT     espaço reservado do ext4 (1 a 5 %)
+Escreve «@passo texto» enquanto trabalha e, no fim, «@feito {json}».
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, '/usr/local/share/carinaeos/armazenamento')
+import analise as A  # noqa: E402
+
+os.environ.update(LC_ALL='C.UTF-8', LANG='C.UTF-8', DEBIAN_FRONTEND='noninteractive',
+                  PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
+MSG = []
+
+
+def passo(t):
+    print('@passo ' + t, flush=True)
+
+
+def nota(t):
+    MSG.append(t)
+
+
+def run(cmd, timeout=1800):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout + r.stderr
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+
+def livre():
+    st = os.statvfs('/')
+    return st.f_bavail * st.f_frsize
+
+
+# ───────────────────────────────── limpezas
+def f_antes():
+    passo('A tirar as cópias antigas das atualizações…')
+    n = 0
+    for p, _b in A.antes_velhos():
+        if re.search(r'dossi|virtualbox', p, re.I):
+            continue
+        try:
+            os.unlink(p)
+            n += 1
+        except OSError:
+            pass
+    nota(A.pl(n, 'cópia antiga tirada', 'cópias antigas tiradas') + ' (ficou a mais recente de cada ficheiro)')
+
+
+def _simula(args):
+    rc, out = run(['apt-get', '-s'] + args, 600)
+    return rc, set(re.findall(r'^(?:Remv|Purg) (\S+)', out, re.M)), set(re.findall(r'^Inst (\S+)', out, re.M))
+
+
+def f_pacotes():
+    passo('A limpar os instaladores já usados do apt…')
+    run(['apt-get', 'clean'], 300)
+    orf = [p for p in A.apt_orfaos() if not A.PROTEGIDOS_APT.search(p)]
+    if orf:
+        passo('A tirar %d pacotes que já ninguém usa…' % len(orf))
+        rc, sai, entra = _simula(['purge'] + orf)
+        if rc == 0 and sai <= set(orf) and not entra:
+            rc, out = run(['apt-get', '-y', 'purge'] + orf)
+            nota(A.pl(len(orf), 'pacote sem uso tirado', 'pacotes sem uso tirados') if rc == 0 else 'o apt não deixou tirar os pacotes sem uso')
+        else:
+            nota('pacotes sem uso: o apt queria mexer noutros, por isso ficaram')
+    nv = [n for n, _b in A.nucleos_velhos()]
+    if nv:
+        passo('A tirar %d núcleos antigos…' % len(nv))
+        rc, sai, entra = _simula(['purge'] + nv)
+        ok_sai = all(re.match(r'^linux-(image|headers|modules)-', p) and p != 'linux-image-amd64' for p in sai)
+        if rc == 0 and ok_sai and not entra and not any(os.uname().release in p for p in sai):
+            rc, out = run(['apt-get', '-y', 'purge'] + nv)
+            nota(A.pl(len(nv), 'núcleo antigo tirado', 'núcleos antigos tirados') + ' (ficou o atual e um de reserva)' if rc == 0 else 'os núcleos antigos ficaram (erro do apt)')
+        else:
+            nota('núcleos antigos: o apt queria mexer noutros pacotes, por isso ficaram')
+    rcs = [p for p in A.apt_rc() if not re.search(r'dossi|virtualbox', p, re.I)]
+    if rcs:
+        passo('A limpar as configurações de %d pacotes desinstalados…' % len(rcs))
+        run(['dpkg', '--purge'] + rcs, 600)
+        nota('configurações de ' + A.pl(len(rcs), 'pacote desinstalado limpas', 'pacotes desinstalados limpas'))
+
+
+def f_diario():
+    passo('A cortar o diário do sistema para 200 MB…')
+    run(['journalctl', '--vacuum-size=200M'], 300)
+    nota('diário do sistema com 200 MB')
+
+
+def f_registos():
+    passo('A tirar os registos antigos…')
+    n = 0
+    for p, _b in A.registos_antigos():
+        if p.startswith('/var/log/') and os.path.isfile(p) and not os.path.islink(p):
+            try:
+                os.unlink(p)
+                n += 1
+            except OSError:
+                pass
+    nota(A.pl(n, 'registo antigo tirado', 'registos antigos tirados'))
+
+
+def f_arquivo():
+    p = '/var/lib/carinaeos/limpeza-arquivo'
+    if os.path.isdir(p) and not os.path.islink(p):
+        passo('A apagar o arquivo da última limpeza…')
+        run(['rm', '-rf', '--one-file-system', '--', p], 1800)
+        nota('arquivo da limpeza apagado')
+
+
+def f_restos():
+    passo('A tirar ligações partidas dos serviços…')
+    n = 0
+    for p in A.restos_partidos():
+        if p.startswith('/etc/systemd/') and os.path.islink(p) and not os.path.exists(p):
+            try:
+                os.unlink(p)
+                n += 1
+            except OSError:
+                pass
+    # pastas .wants que ficaram vazias
+    for raiz in ('/etc/systemd/system', '/etc/systemd/user'):
+        for d in os.listdir(raiz) if os.path.isdir(raiz) else []:
+            q = os.path.join(raiz, d)
+            if d.endswith(('.wants', '.requires', '.upholds')) and os.path.isdir(q) and not os.listdir(q):
+                try:
+                    os.rmdir(q)
+                except OSError:
+                    pass
+    run(['systemctl', 'daemon-reload'], 60)
+    if n:
+        nota(A.pl(n, 'ligação partida tirada', 'ligações partidas tiradas') + ' do sistema')
+
+
+def f_flatpak():
+    if shutil.which('flatpak'):
+        passo('A tirar os componentes do Flatpak que nenhum app usa…')
+        rc, out = run(['flatpak', 'uninstall', '--system', '--unused', '-y', '--noninteractive'], 1800)
+        n = len(re.findall(r'^Uninstalling', out, re.M))
+        nota(A.pl(n, 'componente do Flatpak tirado', 'componentes do Flatpak tirados') if n else 'Flatpak: nada sem uso')
+
+
+LIMPEZAS = dict(antes=f_antes, pacotes=f_pacotes, diario=f_diario, registos=f_registos, arquivo=f_arquivo,
+                restos=f_restos, flatpak=f_flatpak)
+
+
+# ───────────────────────────────── otimizar
+def ponto_valido(ponto, fs_ok=None):
+    """O ponto tem de ser um disco local montado (lista de discos() — nada vindo de fora)."""
+    for d in A.discos():
+        if d['ponto'] == ponto and not d['rede'] and (fs_ok is None or d['fs'] in fs_ok):
+            return d
+    return None
+
+
+def principal(a):
+    if not a:
+        print(__doc__)
+        return 2
+    antes = livre()
+    acao = a[0]
+    if acao == 'lote' and len(a) == 2:
+        for x in a[1].split(','):
+            if x in LIMPEZAS:
+                try:
+                    LIMPEZAS[x]()
+                except Exception as e:   # uma ferramenta que falha não pára as outras
+                    nota('%s: %s' % (x, e))
+    elif acao == 'trim' and len(a) == 2:
+        d = ponto_valido(a[1])
+        if not d or d['rotacional'] or not d['trim']:
+            nota('este disco não é um SSD com TRIM')
+        else:
+            passo('A otimizar o SSD (TRIM)…')
+            rc, out = run(['fstrim', '-v', d['ponto']], 3600)
+            m = re.search(r'\(([\d]+) bytes\) trimmed', out)
+            nota('SSD otimizado: %s de espaço livre avisado ao disco' % A.legivel(int(m.group(1))) if rc == 0 and m
+                 else 'o TRIM não correu: %s' % out.strip()[-200:])
+    elif acao == 'trim-semanal':
+        passo('A ligar a otimização semanal do SSD…')
+        rc, out = run(['systemctl', 'enable', '--now', 'fstrim.timer'], 60)
+        nota('otimização semanal ligada' if rc == 0 else 'não consegui ligar o fstrim.timer: %s' % out.strip()[-200:])
+    elif acao == 'reservado' and len(a) == 3 and a[2] in ('1', '2', '3', '4', '5'):
+        d = ponto_valido(a[1], ('ext2', 'ext3', 'ext4'))
+        if not d or not d['dispositivo'].startswith('/dev/'):
+            nota('só dá em discos ext4 deste PC')
+        else:
+            passo('A mudar o espaço reservado para %s%%…' % a[2])
+            rc, out = run(['tune2fs', '-m', a[2], d['dispositivo']], 120)
+            nota('espaço reservado: %s%%' % a[2] if rc == 0 else 'o tune2fs não deixou: %s' % out.strip()[-200:])
+    else:
+        print('ação desconhecida', file=sys.stderr)
+        return 2
+    print('@feito ' + json.dumps(dict(livre=max(0, livre() - antes), msgs=MSG), ensure_ascii=False), flush=True)
+    return 0
+
+
+if __name__ == '__main__':
+    if os.geteuid() != 0:
+        print('Isto corre como administrador (pkexec).', file=sys.stderr)
+        sys.exit(1)
+    sys.exit(principal(sys.argv[1:]))

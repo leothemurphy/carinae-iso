@@ -357,6 +357,7 @@ ApplicationWindow {
     }
 
     Popup {
+        focus: true
         id: renomear
         anchors.centerIn: parent
         width: 380; modal: true; padding: 20
@@ -453,6 +454,14 @@ ApplicationWindow {
     }
 
     component Botao: Rectangle {
+        // 17/12: o Enter carrega no botão principal, mas só dentro de uma janelinha de confirmação
+        property bool semEnter: false
+        function naJanelinha() {
+            for (let p = parent; p; p = p.parent) if (String(p).indexOf("QQuickPopupItem") === 0) return true;
+            return false;
+        }
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false
+                   enabled: bt.visible && bt.enabled && !bt.semEnter && bt.highlighted && bt.naJanelinha(); onActivated: bt.clicked() }
         id: bt
         property string text
         property bool highlighted: false

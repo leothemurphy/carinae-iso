@@ -1,10 +1,16 @@
 #!/usr/bin/python3
-"""CarinaeOS — instalar com dois cliques: Flathub, .flatpak, AppImage, .deb e programas soltos (.zip / pasta).
+"""CarinaeOS — instalar com dois cliques: Flathub, .flatpak, AppImage, .deb, programas soltos (.zip / pasta) e
+programas do Windows (.exe / .msi, pelo Wine, cada um na sua caixa).
 
   carinae-instalar FICHEIRO...     instala (e abre) o programa; aparece no lançador
   carinae-instalar --testar        verifica se está tudo pronto neste PC
 
 Trabalha sem janelas: só um aviso discreto no início e no fim.
+Desde 13/12/2026, cada instalação:
+  * recusa logo programas feitos para outro processador (ARM…), que nunca abririam aqui;
+  * deixa um recibo (~/.local/share/carinaeos/recibos) com tudo o que pôs, para a desinstalação tirar tudo;
+  * põe o app na Dock e ABRE-O PARA CONFERIR: se não abrir por faltar uma peça do sistema, diz qual é e
+    pede autorização para a instalar (e tenta outra vez); se não der, explica porquê.
 Segurança:
   * Flathub e AppImage instalam-se só para o seu utilizador (não mexem no sistema);
   * um .deb mexe no sistema, por isso pede SEMPRE a senha de administrador (e a parte de
@@ -12,7 +18,7 @@ Segurança:
   * Flatpak de fora do Flathub (ou que acrescente um repositório novo) pede confirmação antes.
 Registo: ~/.cache/carinaeos/instalar.log
 """
-import configparser, fcntl, hashlib, json, os, re, shutil, struct, subprocess, sys, tempfile, time
+import configparser, fcntl, hashlib, json, os, re, shlex, shutil, struct, subprocess, sys, tempfile, time
 from urllib.parse import urlparse, unquote
 
 CASA = os.path.expanduser('~')
@@ -20,8 +26,16 @@ LOG = os.path.join(CASA, '.cache/carinaeos/instalar.log')
 APPIMG = os.path.join(CASA, '.local/share/carinaeos/aplicativos')
 APPS = os.path.join(CASA, '.local/share/applications')
 AJUDANTE = '/usr/local/libexec/carinaeos/instalar-deb'
+REMOVER = '/usr/lib/carinaeos/remover-pacote'        # desinstalar (pkexec; chama o AJUDANTE --remover/--pecas)
 FLATHUB = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
 HOSTS_FLATHUB = {'dl.flathub.org', 'flathub.org'}
+sys.path.insert(0, '/usr/local/share/carinaeos/comum')
+try:
+    import recibos
+except ImportError:
+    recibos = None
+SCRIPT_CONFIRMADO = False   # o duplo clique num .sh já perguntou: o instalar_script não pergunta outra vez
+ULTIMO = {}           # o que a última instalação pôs (para o recibo): pacote, peças, ficheiros, pastas…
 
 
 def log(msg):
@@ -35,6 +49,11 @@ def log(msg):
 
 def correr(cmd, **kw):
     kw.setdefault('capture_output', True); kw.setdefault('text', True)
+    if kw.get('text'):
+        # nem tudo escreve em UTF-8: o Wine responde na página de código do Windows («Operação» com o ç = 0x87)
+        kw.setdefault('errors', 'replace')
+    if cmd and str(cmd[0]).startswith('apt'):     # «Candidate:» e não «Candidato:» (o código lê o inglês)
+        kw.setdefault('env', dict(os.environ, LC_ALL='C'))
     try:
         return subprocess.run(cmd, **kw)
     except (OSError, subprocess.SubprocessError) as e:
@@ -69,6 +88,22 @@ def perguntar(titulo, texto, sim='Instalar'):
     caixa.addButton('Cancelar', QMessageBox.RejectRole)
     caixa.exec()
     return caixa.clickedButton() is b_sim
+
+
+def escolher(titulo, texto, botoes, icone='question'):
+    """Uma pergunta com vários botões; devolve o índice do escolhido (ou -1 se fechou a janela)."""
+    try:
+        from PySide6.QtWidgets import QApplication, QMessageBox
+    except ImportError:
+        return -1
+    app = QApplication.instance() or QApplication([])
+    caixa = QMessageBox()
+    caixa.setWindowTitle(titulo); caixa.setText(titulo); caixa.setInformativeText(texto)
+    caixa.setIcon(QMessageBox.Warning if icone == 'aviso' else QMessageBox.Question)
+    bs = [caixa.addButton(b, QMessageBox.AcceptRole if i == 0 else QMessageBox.RejectRole if i == len(botoes) - 1
+                          else QMessageBox.ActionRole) for i, b in enumerate(botoes)]
+    caixa.exec()
+    return bs.index(caixa.clickedButton()) if caixa.clickedButton() in bs else -1
 
 
 def atualizar_lancador():
@@ -118,9 +153,18 @@ def tipo(caminho):
     if n.endswith('.deb'):
         return 'deb'
     if cab[:4] == b'\x7fELF' and cab[16] in (2, 3):      # executável (ou PIE) solto
-        return 'binario'
+        # o instalador do fabricante (VNC-Server-Installer…) não é o programa: corre-se e regista-se
+        return 'script' if INSTALADOR.search(os.path.basename(caminho)) else 'binario'
     if n.endswith('.zip') and zip_com_programa(caminho):
         return 'zip'
+    if re.search(r'\.(tar|tar\.gz|tgz|tar\.xz|txz|tar\.bz2|tbz2?)$', n) and tar_com_programa(caminho):
+        return 'tar'
+    if n.endswith(('.sh', '.run')) and (cab[:2] == b'#!' or cab[:4] == b'\x7fELF' or n.endswith('.run')):
+        return 'script'
+    if n.endswith('.exe') and cab[:2] == b'MZ':
+        return 'windows'
+    if n.endswith('.msi') and cab[:8] == b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1':
+        return 'windows'
     return None
 
 
@@ -196,11 +240,40 @@ def instalar_flatpak(caminho, t):
         erro = (r.stderr or r.stdout or '').strip().splitlines()
         return False, (erro[-1] if erro else 'A instalação falhou.'), None
     app = novos[0] if novos else None
+    if app:
+        ULTIMO.update(tipo='flatpak', flatpak=app)
     d = desktop_flatpak(app) if app else None
     if d:
         ligar_ao_lancador(d)
     nome = ler_desktop(d).get('Name', app) if d else (app or nome_ficheiro)
     return True, nome, d
+
+
+# ---------------------------------------------------------------- processador
+MAQUINAS = {0x3E: None, 0xB7: 'ARM de 64 bits (telemóveis, Raspberry Pi, Mac M)', 0x28: 'ARM de 32 bits',
+            0x03: 'x86 de 32 bits (muito antigo)', 0xF3: 'RISC-V'}
+
+
+def outro_processador(caminho):
+    """Se o programa é para OUTRO processador, diz qual; None se é para este PC (x86-64) ou não se sabe."""
+    try:
+        with open(caminho, 'rb') as f:
+            h = f.read(20)
+    except OSError:
+        return None
+    if h[:4] != b'\x7fELF' or len(h) < 20:
+        return None
+    m = struct.unpack_from('<H', h, 18)[0]
+    return MAQUINAS.get(m, 'outro processador (código %#x)' % m) if m != 0x3E else None
+
+
+def recusa_processador(qual):
+    return ('Este ficheiro é para %s e não abre neste computador (x86-64). '
+            'Descarregue a versão «x86_64», «amd64» ou «x64».' % qual)
+
+
+# instaladores de fabricante (VNC-Server-Installer, setup…): não são o programa
+INSTALADOR = re.compile(r'(^|[-_. ])(install(er)?|setup)([-_. ]|$)', re.I)
 
 
 # ---------------------------------------------------------------- AppImage
@@ -255,6 +328,9 @@ SO_X11_NOMES = re.compile(r'elegoo|orca.?slicer|bambu.?studio|prusa.?slicer|supe
 
 
 def instalar_appimage(caminho):
+    qual = outro_processador(caminho)
+    if qual:
+        return False, recusa_processador(qual), None
     os.makedirs(APPIMG, exist_ok=True); os.makedirs(APPS, exist_ok=True)
     base = os.path.basename(caminho)
     destino = os.path.join(APPIMG, base)
@@ -301,6 +377,7 @@ def instalar_appimage(caminho):
     d = os.path.join(APPS, 'carinae-appimage-%s.desktop' % codigo)
     with open(d, 'w', encoding='utf-8') as f:
         f.write('\n'.join(linhas) + '\n')
+    ULTIMO.update(tipo='appimage', ficheiros=[destino] + ([icone] if icone.startswith(APPIMG) else []))
     return True, nome, d
 
 
@@ -348,6 +425,43 @@ def zip_com_programa(caminho):
     except Exception:
         return False
     return False
+
+
+def tar_com_programa(caminho):
+    import tarfile
+    try:
+        with tarfile.open(caminho) as t:
+            for n, i in enumerate(t):
+                if n > 5000:
+                    break
+                if not i.isfile() or i.size < 1024:
+                    continue
+                f = t.extractfile(i)
+                h = f.read(20) if f else b''
+                if h[:4] == b'\x7fELF' and h[16] in (2, 3):
+                    return True
+    except Exception:
+        return False
+    return False
+
+
+def extrair_tar(caminho, destino):
+    """Como o extrair_zip: nada sai da pasta (filtro «data» do Python: sem ../, sem caminhos absolutos, sem
+    dispositivos nem ligações para fora) e com limite de tamanho."""
+    import tarfile
+    total = 0
+    with tarfile.open(caminho) as t:
+        membros = []
+        for i in t:
+            membros.append(i)
+            total += i.size
+            if len(membros) > 20000:
+                raise ValueError('o arquivo tem ficheiros demais')
+            if total > 8 * 1024 ** 3:
+                raise ValueError('o arquivo é grande demais')
+        t.extractall(destino, members=membros, filter='data')
+    entradas = os.listdir(destino)
+    return os.path.join(destino, entradas[0]) if len(entradas) == 1 and os.path.isdir(os.path.join(destino, entradas[0])) else destino
 
 
 def extrair_zip(caminho, destino):
@@ -451,6 +565,10 @@ def instalar_programa(caminho, t):
             tmp = tempfile.mkdtemp(prefix='carinae-zip-', dir=APPIMG)
             pasta = extrair_zip(caminho, tmp)
             nome_base = re.sub(r'\.zip$', '', os.path.basename(caminho), flags=re.I)
+        elif t == 'tar':
+            tmp = tempfile.mkdtemp(prefix='carinae-tar-', dir=APPIMG)
+            pasta = extrair_tar(caminho, tmp)
+            nome_base = re.sub(r'\.(tar(\.(gz|xz|bz2))?|tgz|txz|tbz2?)$', '', os.path.basename(caminho), flags=re.I)
         elif t == 'pasta':
             pasta, nome_base = caminho, os.path.basename(caminho.rstrip('/'))
         else:
@@ -459,6 +577,14 @@ def instalar_programa(caminho, t):
             pasta = None if soltos else sup
             nome_base = os.path.basename(caminho) if soltos else os.path.basename(sup)
         nome_limpo = re.sub(r'[-_ .]?(linux|x86[-_]?64|amd64|x64|64bit|portable)\b.*$', '', nome_base, flags=re.I) or nome_base
+        # ANTES de mexer em qualquer coisa: é para este processador? é o programa ou o instalador do fabricante?
+        exe0 = caminho if t == 'binario' else principal_da_pasta(pasta)
+        qual = outro_processador(exe0) if exe0 else None
+        if qual:
+            return False, recusa_processador(qual), None
+        if exe0 and INSTALADOR.search(os.path.basename(exe0)):
+            # dentro vem o instalador do fabricante, não o programa: corre-se e regista-se o que ele puser
+            return instalar_script(exe0)
         destino = os.path.join(APPIMG, re.sub(r'[^\w.+-]', '_', nome_limpo))
         if pasta is None:                                   # um binário solto em Transferências
             os.makedirs(destino, exist_ok=True)
@@ -469,13 +595,16 @@ def instalar_programa(caminho, t):
             if os.path.abspath(pasta) != os.path.abspath(destino):
                 if os.path.exists(destino):
                     shutil.rmtree(destino)
-                if t == 'zip':
+                if t in ('zip', 'tar'):
                     shutil.move(pasta, destino)
                 else:
                     shutil.move(pasta, destino)
             exe = principal_da_pasta(destino)
         if not exe:
             return False, 'Não encontrei o programa dentro.', None
+        qual = outro_processador(exe)
+        if qual:                              # (o principal da pasta não era o que se verificou antes)
+            return False, recusa_processador(qual), None
         os.chmod(exe, 0o755)
         # bibliotecas que faltam: pede a senha uma vez para as trazer dos repositórios oficiais
         libs = bibliotecas_pedidas(exe)
@@ -490,6 +619,7 @@ def instalar_programa(caminho, t):
                 if linha.startswith('RESULTADO '): res = json.loads(linha[10:])
             if not res.get('ok'):
                 return False, res.get('erro') or 'Não consegui instalar as peças que faltam (%s).' % ', '.join(pac), None
+            ULTIMO.setdefault('pecas', []).extend(res.get('pecas') or pac)
         if sem:
             log('aviso: sem pacote para %s' % sem)
         # ícone: o que tiver o nome do programa, senão o maior .png/.svg da pasta
@@ -513,10 +643,541 @@ def instalar_programa(caminho, t):
                                ('Exec=/usr/local/bin/carinae-x11 "%s"' if so_x11 else 'Exec="%s"') % exe, 'Path=%s' % os.path.dirname(exe), 'Icon=%s' % icone,
                                'Categories=Utility;', 'Terminal=false', 'X-CarinaeOS-Programa=%s' % exe]) + '\n')
         msg = nome + (' (faltam: %s)' % ', '.join(sem) if sem else '')
+        ULTIMO.update(tipo='programa', pastas=[os.path.dirname(exe)] if os.path.dirname(exe) != APPIMG else [],
+                      ficheiros=[exe])
         return True, msg, d
     finally:
         if tmp and os.path.isdir(tmp):
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- programas do Windows (.exe / .msi) pelo Wine
+# Cada programa fica na sua «caixa» (um prefixo do Wine em ~/.local/share/carinaeos/windows/NOME): desinstalar
+# apaga a caixa inteira, com tudo o que o programa lá guardou. O Wine trabalha por trás; só se vê o programa.
+WINDOWS = os.path.join(CASA, '.local/share/carinaeos/windows')
+NAO_E_O_PROGRAMA = re.compile(r'uninstal|desinstal|remov|readme|leia.?me|help|ajuda|manual|website|web site|'
+                              r'site|licen[sc]|release notes|changelog|documenta|'
+                              # 16/12: peças que os instaladores trazem com eles (o WebView2 cria o atalho
+                              # «Microsoft Edge»): não são o programa pedido e não vão para a Dock
+                              r'^microsoft edge|webview2|\.net (runtime|framework)|visual c\+\+|directx', re.I)
+ASSINATURAS_INSTALADOR = (b'Nullsoft', b'NSIS', b'Inno Setup', b'InstallShield', b'WixBundle', b'Wix.Burn',
+                          b'Squirrel', b'7zS.sfx', b'Setup Factory', b'InstallAware', b'Advanced Installer')
+
+
+def wine_ok():
+    return bool(shutil.which('wine')) and correr(['dpkg-query', '-W', '-f=${db:Status-Abbrev}', 'wine32:i386']).stdout.startswith('ii')
+
+
+def wineserver():
+    for c in (shutil.which('wineserver'), '/usr/lib/wine/wineserver64', '/usr/lib/wine/wineserver'):
+        if c and os.path.exists(c):
+            return c
+    return None
+
+
+TRAVAS = []          # as caixas que esta instalação tem «na mão» (o arrumar não lhes toca)
+
+
+def a_instalar(slug):
+    """Há uma instalação a decorrer nesta caixa?"""
+    p = os.path.join(WINDOWS, '.%s.a-instalar' % slug)
+    if not os.path.exists(p):
+        return False
+    with open(p, 'w') as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+    return False
+
+
+def com_ecra_x11(env):
+    """O Wine desenha as janelas pelo X11. Na sessão Wayland os programas não recebem DISPLAY (só a Aurora o tem,
+    para o Xwayland que arranca quando é preciso): sem isto as janelas do instalador nunca apareciam."""
+    if not env.get('DISPLAY'):
+        for nome in ('aurora-wl', 'aurora'):
+            for pid in correr(['pgrep', '-u', str(os.getuid()), '-x', nome]).stdout.split():
+                try:
+                    with open('/proc/%s/environ' % pid, 'rb') as f:
+                        for v in f.read().split(b'\0'):
+                            if v.startswith(b'DISPLAY=') and len(v) > 8:
+                                env['DISPLAY'] = v[8:].decode()
+                except OSError:
+                    pass
+                if env.get('DISPLAY'):
+                    return env
+    return env
+
+
+def arrumar_windows():
+    """Atalhos que o Wine pôs em ~/.local/share/applications/wine para programas das nossas caixas (p. ex. um
+    instalador que acabou depois de o CarinaeOS deixar de esperar): passam a ser atalhos do CarinaeOS (abrem com
+    o ecrã, aparecem em Aplicativos para desinstalar, vão para a Dock) e o resto do que o Wine pôs sai."""
+    apps_wine = os.path.join(APPS, 'wine')
+    feitos = []
+    if not os.path.isdir(apps_wine):
+        return feitos
+    for raiz, _d, fs in os.walk(apps_wine):
+        for f in sorted(fs):
+            cru = os.path.join(raiz, f)
+            e = ler_desktop(cru) if f.endswith('.desktop') else {}
+            m = re.search(r'WINEPREFIX="([^"]+)"', e.get('Exec', ''))
+            pfx = m.group(1) if m else ''
+            if not pfx.startswith(WINDOWS + os.sep):
+                continue                                    # não é de uma caixa nossa: não se mexe
+            slug = os.path.basename(pfx)
+            if a_instalar(slug):
+                continue
+            if e.get('Name') and not NAO_E_O_PROGRAMA.search(e['Name']):
+                n = 0
+                while True:
+                    d = os.path.join(APPS, 'carinae-windows-%s%s.desktop' % (slug, '' if n == 0 else '-%d' % n))
+                    if not os.path.exists(d) or ler_desktop(d).get('Name') == e['Name']:
+                        break
+                    n += 1
+                escrever_atalho_windows(d, e, pfx)
+                icones = [os.path.join(r2, x) for r2, _d2, fs2 in os.walk(os.path.join(CASA, '.local/share/icons'))
+                          for x in fs2 if e.get('Icon') and x.startswith(e['Icon'] + '.')]
+                if recibos:
+                    recibos.gravar(os.path.basename(d), nome=e['Name'], tipo='windows', desktops=[d], ficheiros=icones,
+                                   pastas=[pfx], pacote='', pecas=[], flatpak='', resumo='', origem='', instalador=True)
+                por_na_dock(d)
+                feitos.append(d)
+                log('windows: atalho do Wine adotado: %s -> %s' % (cru, os.path.basename(d)))
+            os.remove(cru)
+    for r_, ds, _fs in os.walk(apps_wine, topdown=False):
+        for x in ds:
+            try: os.rmdir(os.path.join(r_, x))
+            except OSError: pass
+    try: os.rmdir(apps_wine)
+    except OSError: pass
+    for pasta, pref in ((os.path.join(CASA, '.config/menus/applications-merged'), 'wine-'),
+                        (os.path.join(CASA, '.local/share/desktop-directories'), 'wine-')):
+        for x in (os.listdir(pasta) if os.path.isdir(pasta) else []):
+            if x.startswith(pref):
+                try: os.remove(os.path.join(pasta, x))
+                except OSError: pass
+    if feitos:
+        atualizar_lancador()
+    return feitos
+
+
+def escrever_atalho_windows(d, e, pfx):
+    linhas = ['[Desktop Entry]', 'Type=Application', 'Name=%s' % e['Name'],
+              'Exec=%s' % re.sub(r'^env WINEPREFIX=', 'carinae-x11 env WINEDEBUG=-all WINEPREFIX=', e['Exec']),
+              'Icon=%s' % (e.get('Icon') or 'wine'), 'Categories=Wine;', 'Terminal=false', 'X-CarinaeOS-Windows=%s' % pfx]
+    for k in ('Path', 'StartupWMClass', 'Comment'):
+        if e.get(k):
+            linhas.append('%s=%s' % (k, e[k]))
+    with open(d, 'w', encoding='utf-8') as h:
+        h.write('\n'.join(linhas) + '\n')
+
+
+def limpar_windows():
+    """Caixas sem programa (tentativas que não chegaram ao fim): pára o que lá estiver a correr e apaga-as."""
+    arrumar_windows()
+    usadas = set()
+    if os.path.isdir(APPS):
+        for x in os.listdir(APPS):
+            if x.startswith('carinae-windows-'):
+                usadas.add(ler_desktop(os.path.join(APPS, x)).get('X-CarinaeOS-Windows', ''))
+    tiradas = []
+    for x in (sorted(os.listdir(WINDOWS)) if os.path.isdir(WINDOWS) else []):
+        pfx = os.path.join(WINDOWS, x)
+        if pfx in usadas or not os.path.isdir(pfx) or os.path.islink(pfx) or a_instalar(x):
+            continue
+        srv = wineserver()
+        if srv:
+            correr([srv, '-k'], env=dict(os.environ, WINEPREFIX=pfx), timeout=60)
+        shutil.rmtree(pfx, ignore_errors=True)
+        tiradas.append(x)
+        log('windows: caixa sem programa apagada: %s' % x)
+    return tiradas
+
+
+def preparar_wine():
+    """O Wine é uma peça em falta como as outras: diz o que é, quanto ocupa e só instala com autorização."""
+    if wine_ok():
+        return True, ''
+    if not perguntar('Falta o Wine para abrir programas do Windows',
+                     'O Wine é a peça que abre programas do Windows no CarinaeOS (trabalha por trás, não se vê). '
+                     'Vem dos repositórios oficiais do Debian e ocupa cerca de 700 MB, porque traz também as peças '
+                     'de 32 bits de que quase todos os programas do Windows precisam.\n\n'
+                     'Instalar agora? (é pedida a senha; só é preciso uma vez)', 'Instalar o Wine'):
+        return False, 'Para abrir programas do Windows é preciso o Wine (não foi instalado).'
+    avisar('A instalar o Wine…', 'Pode demorar uns minutos (só desta vez)', tempo=0)
+    r = correr(['pkexec', AJUDANTE, '--wine'], timeout=3700)
+    res = {}
+    for linha in (r.stdout or '').splitlines():
+        if linha.startswith('RESULTADO '):
+            res = json.loads(linha[10:])
+    if r.returncode in (126, 127) and not res:
+        return False, 'Cancelado (a senha não foi confirmada).'
+    if not res.get('ok'):
+        return False, res.get('erro') or 'Não consegui instalar o Wine.'
+    return True, ''
+
+
+def nome_windows(caminho):
+    """«Vault3D-Setup-1.2.3-x64.exe» -> «Vault3D»."""
+    n = re.sub(r'\.(exe|msi)$', '', os.path.basename(caminho), flags=re.I)
+    n = re.sub(r'[-_ .]*(win(dows)?[-_ ]?(x?64|32)?|x64|x86|amd64|64[-_ ]?bit|32[-_ ]?bit|setup|install(er)?|'
+               r'portable|full|v?\d+(\.\d+)+\w*|(rc|beta|alpha|preview)[-_.]?\d*|\(\d+\))(?=[-_ .]|$)', ' ', n, flags=re.I)
+    n = re.sub(r'[-_ .]+', ' ', n).strip()
+    return n or 'Programa'
+
+
+def e_instalador(caminho):
+    if caminho.lower().endswith('.msi') or INSTALADOR.search(os.path.basename(caminho)):
+        return True
+    try:
+        with open(caminho, 'rb') as f:
+            ini = f.read(8 * 1024 * 1024)
+            f.seek(0, 2); tam = f.tell(); f.seek(max(0, tam - 2 * 1024 * 1024))
+            fim_ = f.read()
+    except OSError:
+        return False
+    return any(a in ini or a in fim_ for a in ASSINATURAS_INSTALADOR)
+
+
+def feito_em(pfx):
+    """Do que é feito o programa do Windows: 'electron' (Chromium por dentro: Termius, Discord…) e '.net' recente
+    quase nunca funcionam no Wine — dizê-lo claramente se não abrir."""
+    for d in ('drive_c/Program Files', 'drive_c/Program Files (x86)', 'drive_c/users'):
+        for raiz, ds, fs in os.walk(os.path.join(pfx, d)):
+            if raiz.count(os.sep) - pfx.count(os.sep) > 8:
+                ds[:] = []
+            nomes = set(fs)
+            if 'app.asar' in nomes or 'chrome_100_percent.pak' in nomes or 'libcef.dll' in nomes:
+                return 'electron'
+            if 'hostfxr.dll' in nomes or any(f.endswith('.runtimeconfig.json') for f in fs):
+                return '.net'
+    return ''
+
+
+def esperar_atalhos(ondes, maximo=60):
+    """Espera que o Wine acabe de criar os atalhos (4 s sem nada mudar), no máximo 'maximo' segundos."""
+    ultimo, igual_desde, t0 = None, time.time(), time.time()
+    while time.time() - t0 < maximo:
+        agora = _fotografia(ondes)
+        if agora != ultimo:
+            ultimo, igual_desde = agora, time.time()
+        elif time.time() - igual_desde >= 4:
+            return
+        time.sleep(1)
+
+
+def _fotografia(pastas):
+    vistos = set()
+    for p in pastas:
+        for raiz, _d, fs in os.walk(p):
+            for f in fs:
+                vistos.add(os.path.join(raiz, f))
+    return vistos
+
+
+def instalar_windows(caminho):
+    """Instala; se algo correr mal a meio, a caixa que se criou para esta tentativa não fica para trás."""
+    criada = []
+    try:
+        return _instalar_windows(caminho, criada)
+    except Exception:
+        for p in criada:
+            shutil.rmtree(p, ignore_errors=True)
+        raise
+
+
+def _instalar_windows(caminho, criada):
+    ok, msg = preparar_wine()
+    if not ok:
+        return False, msg, None
+    nome = nome_windows(caminho)
+    base = re.sub(r'[^a-z0-9]+', '-', nome.lower()).strip('-') or 'programa'
+    # a mesma caixa só para o MESMO programa (reinstalar/atualizar com o mesmo ficheiro, ou outro instalador
+    # dele); um programa diferente com o mesmo nome fica noutra caixa
+    instalador = e_instalador(caminho)
+    slug, anterior = base, None
+    for n in range(2, 50):
+        r0 = recibos.de(desktop='carinae-windows-%s.desktop' % slug) if recibos else None
+        if not os.path.isdir(os.path.join(WINDOWS, slug)):
+            break
+        if not r0 and not any(ler_desktop(os.path.join(APPS, x)).get('X-CarinaeOS-Windows') == os.path.join(WINDOWS, slug)
+                              for x in (os.listdir(APPS) if os.path.isdir(APPS) else []) if x.startswith('carinae-windows-')):
+            break                 # caixa de uma tentativa que não chegou ao fim: aproveita-se
+        if r0 and (os.path.basename(r0.get('origem', '')) == os.path.basename(caminho)
+                   or (instalador and r0.get('instalador'))):
+            anterior = r0
+            break
+        slug = '%s-%d' % (base, n)
+    pfx = os.path.join(WINDOWS, slug)
+    env = com_ecra_x11(dict(os.environ, WINEPREFIX=pfx, WINEDEBUG='-all', WINEARCH='win64',
+                            WINEDLLOVERRIDES='mscoree,mshtml='))   # sem as janelas «instalar Mono/Gecko?» do Wine
+    if not env.get('DISPLAY'):
+        return False, 'Não encontrei o ecrã X11 (Xwayland) onde o Wine mostra as janelas.', None
+    srv = wineserver()
+    novo_pfx = not os.path.isdir(os.path.join(pfx, 'drive_c'))
+    os.makedirs(WINDOWS, exist_ok=True)
+    trava = open(os.path.join(WINDOWS, '.%s.a-instalar' % slug), 'w')
+    fcntl.flock(trava, fcntl.LOCK_EX)
+    TRAVAS.append(trava)
+    if novo_pfx:
+        criada.append(pfx)
+        avisar('A preparar %s…' % nome, 'A primeira vez demora um pouco', tempo=0)
+        os.makedirs(WINDOWS, exist_ok=True)
+        r = correr(['wine', 'wineboot', '-u'], env=env, timeout=300)
+        if srv:
+            correr([srv, '-w'], env=env, timeout=300)
+        if not os.path.isdir(os.path.join(pfx, 'drive_c')):
+            shutil.rmtree(pfx, ignore_errors=True)
+            return False, 'O Wine não conseguiu preparar a caixa do programa (%s).' % ((r.stderr or '').strip()[-150:] or r.returncode), None
+    # os ficheiros do Linux NÃO passam a abrir com programas do Windows (o Wine fá-lo por defeito);
+    # sempre, também numa caixa que já existia (pode vir de uma tentativa que não acabou)
+    correr(['wine', 'reg', 'add', r'HKCU\Software\Wine\FileOpenAssociations', '/v', 'Enable', '/d', 'N', '/f'],
+           env=env, timeout=120)
+    if srv:
+        correr([srv, '-w'], env=env, timeout=120)
+    apps_wine = os.path.join(APPS, 'wine')
+    ondes = [apps_wine, os.path.join(CASA, '.local/share/icons'), os.path.join(CASA, '.local/share/desktop-directories'),
+             os.path.join(CASA, '.config/menus/applications-merged'), os.path.join(CASA, '.local/share/mime/packages')]
+    secretaria = correr(['xdg-user-dir', 'DESKTOP'], timeout=5).stdout.strip()
+    if secretaria and secretaria != CASA:
+        ondes.append(secretaria)
+    antes = _fotografia(ondes) | {os.path.join(APPS, f) for f in os.listdir(APPS) if f.startswith('wine-')} \
+        if os.path.isdir(APPS) else _fotografia(ondes)
+    pf = [os.path.join(pfx, 'drive_c', d) for d in ('Program Files', 'Program Files (x86)')] + \
+        [os.path.join(pfx, 'drive_c/users', u, 'AppData/Local/Programs') for u in
+         (os.listdir(os.path.join(pfx, 'drive_c/users')) if os.path.isdir(os.path.join(pfx, 'drive_c/users')) else [])]
+    pastas_antes = {os.path.join(p, d) for p in pf if os.path.isdir(p) for d in os.listdir(p)}
+    exe_final = None
+    if instalador:
+        avisar('A instalar %s…' % nome, 'Siga o instalador do programa (é o do fabricante)', tempo=0)
+        cmd = ['wine', 'msiexec', '/i', caminho] if caminho.lower().endswith('.msi') else ['wine', caminho]
+        # o instalador corre com o .NET ligado (o Wine diz se lhe faltar o Mono) e com os erros do Wine à vista,
+        # para o registo dizer porquê se falhar
+        env_inst = dict(env, WINEDEBUG='fixme-all')
+        env_inst.pop('WINEDLLOVERRIDES', None)
+        # a saída vai para um ficheiro e NÃO por canos: muitos instaladores (Squirrel: Termius, Discord…) abrem o
+        # programa no fim, e ele herdava os canos — o CarinaeOS ficava à espera que o programa fechasse
+        reg_inst = os.path.join(pfx, '.carinaeos', 'instalador.log')
+        os.makedirs(os.path.dirname(reg_inst), exist_ok=True)
+        with open(reg_inst, 'w') as saida:
+            proc = subprocess.Popen(cmd, env=env_inst, cwd=os.path.dirname(caminho) or None, stdin=subprocess.DEVNULL,
+                                    stdout=saida, stderr=saida, start_new_session=True)
+        try:
+            rc = proc.wait(timeout=7200)
+        except subprocess.TimeoutExpired:
+            rc = 'ainda a correr'
+        esperar_atalhos(ondes)                      # o Wine cria os atalhos logo a seguir: espera que parem
+        log('windows: instalador %s terminou (%s)' % (os.path.basename(caminho), rc))
+        try:
+            with open(reg_inst, errors='replace') as f:
+                erros = [l for l in f.read()[-20000:].splitlines() if l.strip()]
+        except OSError:
+            erros = []
+        if erros:
+            log('windows: o que o Wine disse (fim):\n    ' + '\n    '.join(erros[-25:]))
+    else:
+        # o próprio programa (sem instalador): vai para dentro da caixa, com a pasta dele se a tiver
+        sup = os.path.dirname(os.path.abspath(caminho))
+        solto = sup in (os.path.join(CASA, d) for d in ('Downloads', 'Transferências', 'Transferencias', 'Desktop', 'Área de Trabalho'))
+        dest = os.path.join(pfx, 'drive_c/Program Files', nome)
+        if os.path.isdir(dest):
+            shutil.rmtree(dest)
+        if solto:
+            os.makedirs(dest, exist_ok=True)
+            shutil.copy2(caminho, os.path.join(dest, os.path.basename(caminho)))
+        else:
+            shutil.copytree(sup, dest, symlinks=False)
+        exe_final = os.path.join(dest, os.path.basename(caminho))
+    depois = _fotografia(ondes) | ({os.path.join(APPS, f) for f in os.listdir(APPS) if f.startswith('wine-')}
+                                   if os.path.isdir(APPS) else set())
+    novos = sorted(depois - antes)
+    icones = [f for f in novos if f.startswith(os.path.join(CASA, '.local/share/icons') + os.sep)]
+    lixo = [f for f in novos if f not in icones]                 # o que o Wine pôs e não fica (menus, associações…)
+    desks = []
+    for f in novos:
+        if f.startswith(apps_wine + os.sep) and f.endswith('.desktop'):
+            e = ler_desktop(f)
+            if e.get('Name') and not NAO_E_O_PROGRAMA.search(e['Name']) and 'WINEPREFIX' in e.get('Exec', ''):
+                desks.append(e)
+    feitos = []
+    for i, e in enumerate(desks[:6]):
+        d = os.path.join(APPS, 'carinae-windows-%s%s.desktop' % (slug, '' if i == 0 else '-%d' % i))
+        escrever_atalho_windows(d, e, pfx)
+        feitos.append(d)
+    if not feitos:
+        # sem atalhos do instalador: o programa é o maior .exe novo nas pastas de programas da caixa
+        if not exe_final:
+            cand = []
+            for p in pf:
+                if os.path.isdir(p):
+                    for dnome in os.listdir(p):
+                        pasta = os.path.join(p, dnome)
+                        if pasta in pastas_antes or not os.path.isdir(pasta):
+                            continue
+                        for raiz, _d, fs in os.walk(pasta):
+                            for f in fs:
+                                if f.lower().endswith('.exe') and not NAO_E_O_PROGRAMA.search(f):
+                                    cand.append((os.path.getsize(os.path.join(raiz, f)), os.path.join(raiz, f)))
+            exe_final = max(cand)[1] if cand else None
+        if not exe_final:
+            for f in lixo:
+                try: os.remove(f)
+                except OSError: pass
+            if novo_pfx:
+                shutil.rmtree(pfx, ignore_errors=True)
+            return False, ('O instalador terminou sem instalar nenhum programa. '
+                           'O que o Wine disse está em ~/.cache/carinaeos/instalar.log.'), None
+        icone = 'wine'
+        if shutil.which('wrestool') and shutil.which('icotool'):
+            tmp = tempfile.mkdtemp(prefix='carinae-icone-')
+            try:
+                correr(['wrestool', '-x', '-t', '14', '-o', os.path.join(tmp, 'i.ico'), exe_final], timeout=30)
+                ico = os.path.join(tmp, 'i.ico')
+                if os.path.isfile(ico):
+                    correr(['icotool', '-x', '-o', tmp, ico], timeout=30)
+                    pngs = sorted((os.path.getsize(os.path.join(tmp, f)), f) for f in os.listdir(tmp) if f.endswith('.png'))
+                    if pngs:
+                        os.makedirs(os.path.join(pfx, '.carinaeos'), exist_ok=True)
+                        icone = os.path.join(pfx, '.carinaeos', 'icone.png')
+                        shutil.copyfile(os.path.join(tmp, pngs[-1][1]), icone)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+        d = os.path.join(APPS, 'carinae-windows-%s.desktop' % slug)
+        with open(d, 'w', encoding='utf-8') as h:
+            h.write('\n'.join(['[Desktop Entry]', 'Type=Application', 'Name=%s' % nome,
+                                'Exec=carinae-x11 env WINEDEBUG=-all WINEPREFIX="%s" wine "%s"' % (pfx, exe_final),
+                                'Path=%s' % os.path.dirname(exe_final), 'Icon=%s' % icone,
+                                'StartupWMClass=%s' % os.path.basename(exe_final).lower(), 'Categories=Wine;',
+                                'Terminal=false', 'X-CarinaeOS-Windows=%s' % pfx]) + '\n')
+        feitos.append(d)
+    for f in lixo:                                   # os atalhos/menus/associações que o Wine pôs: saem
+        try: os.remove(f)
+        except OSError: pass
+    for raiz in (apps_wine, os.path.join(CASA, '.local/share/desktop-directories')):
+        for r_, ds, _fs in os.walk(raiz, topdown=False):
+            for x in ds:
+                try: os.rmdir(os.path.join(r_, x))
+                except OSError: pass
+        try: os.rmdir(raiz)
+        except OSError: pass
+    if anterior:                                   # o que a instalação anterior deste programa já tinha posto
+        icones = sorted(set(icones) | {f for f in anterior.get('ficheiros', []) if os.path.exists(f)})
+        feitos += [d for d in anterior.get('desktops', []) if d not in feitos and os.path.exists(d)]
+    ULTIMO.update(tipo='windows', pastas=[pfx], ficheiros=icones, desktops=feitos, prefixo=pfx, instalador=instalador,
+                  feito_em=feito_em(pfx))
+    return True, ler_desktop(feitos[0]).get('Name', nome), feitos[0]
+
+
+# ---------------------------------------------------------------- instaladores de fabricante (.sh / .run / Installer)
+# Corre num terminal (podem fazer perguntas e pedir a senha). Antes e depois fotografa os sítios onde estes
+# instaladores costumam pôr coisas; o que aparecer de novo fica no recibo e a desinstalação tira tudo.
+# (profundidade: só se olha até este nível; uma pasta nova regista-se inteira)
+SITIOS = [('~', 1), ('~/.local/bin', 1), ('~/.local/share', 2), ('~/.local/lib', 2), ('~/.config', 2),
+          ('~/.config/systemd/user', 2), ('~/.config/autostart', 1), ('/opt', 2), ('/usr/local', 3),
+          ('/usr/bin', 1), ('/usr/sbin', 1), ('/usr/share/applications', 1), ('/usr/share/pixmaps', 1),
+          ('/usr/share/icons/hicolor', 3), ('/etc/systemd/system', 2), ('/usr/lib/systemd/system', 1),
+          ('/usr/lib/systemd/user', 1), ('/etc/xdg/autostart', 1), ('/etc/apt/sources.list.d', 1),
+          ('/etc/apt/keyrings', 1), ('/usr/share/keyrings', 1), ('/etc/udev/rules.d', 1), ('/etc/profile.d', 1)]
+NAO_FOTOGRAFAR = {'flatpak', 'Trash', 'carinaeos', 'baloo', 'akonadi', 'gvfs-metadata', 'kactivitymanagerd',
+                  'recently-used.xbel', '.cache', '.var', '.npm', '.nvm', '.cargo', '.rustup'}
+
+
+def fotografia_sistema():
+    vistos = set()
+    for raiz, prof in SITIOS:
+        r = os.path.expanduser(raiz)
+        if not os.path.isdir(r):
+            continue
+        for d, ds, fs in os.walk(r):
+            nivel = d[len(r):].count(os.sep) + (0 if d == r else 1)
+            ds[:] = [x for x in ds if x not in NAO_FOTOGRAFAR and not os.path.islink(os.path.join(d, x))]
+            for x in ds + fs:
+                vistos.add(os.path.join(d, x))
+            if nivel + 1 >= prof:
+                ds[:] = []
+    return vistos
+
+
+def pacotes_instalados():
+    return set(correr(['dpkg-query', '-W', '-f=${db:Status-Abbrev} ${Package}\n']).stdout.split('\n'))
+
+
+def instalar_script(caminho):
+    nome_f = os.path.basename(caminho)
+    nome = re.sub(r'\.(sh|run)$', '', nome_f, flags=re.I)
+    nome = re.sub(r'[-_ .]*(linux|x86[-_]?64|amd64|x64|install(er)?|setup|v?\d+(\.\d+)+\w*)(?=[-_ .]|$)', ' ', nome, flags=re.I)
+    nome = re.sub(r'[-_ .]+', ' ', nome).strip() or nome_f
+    if not SCRIPT_CONFIRMADO and escolher('Instalador do fabricante: %s' % nome_f,
+                'Este ficheiro é o instalador que o fabricante fez (não um pacote do Debian). Vai correr numa janela '
+                'de terminal, onde pode fazer perguntas e pedir a senha de administrador. Só continue se confiar '
+                'em quem o fez.\n\nO CarinaeOS regista tudo o que ele puser, para depois o poder desinstalar por '
+                'completo em Configurações › Aplicativos.', ['Instalar', 'Cancelar'], 'aviso') != 0:
+        return False, 'Cancelado.', None
+    avisar('A preparar a instalação de %s…' % nome, 'A registar o estado do sistema', tempo=0)
+    antes, pac_antes = fotografia_sistema(), pacotes_instalados()
+    fim_ = os.path.join(tempfile.mkdtemp(prefix='carinae-script-'), 'fim')
+    pasta = os.path.dirname(os.path.abspath(caminho))
+    if caminho.lower().endswith('.sh'):
+        corre = 'bash %s' % shlex.quote(caminho)
+    elif open(caminho, 'rb').read(4) == b'\x7fELF':
+        corre = 'chmod +x %s 2>/dev/null; %s' % (shlex.quote(caminho), shlex.quote(caminho))
+    else:
+        corre = 'sh %s' % shlex.quote(caminho)
+    roteiro = ('cd %s || exit 1; echo "== Instalador: %s =="; echo; %s; c=$?; echo "$c" > %s; echo; '
+               'echo "== O instalador terminou (código $c). O CarinaeOS está a registar o que ele instalou. =="; '
+               'echo "Pode fechar esta janela."; read -r -t 600 _' % (shlex.quote(pasta), nome_f.replace('"', ''),
+                                                                   corre, shlex.quote(fim_)))
+    term = shutil.which('carinae-terminal')
+    cmd = [term, '-T', 'Instalador: %s' % nome, '-e', 'bash', '-c', roteiro] if term else \
+        ['x-terminal-emulator', '-e', 'bash', '-c', roteiro]
+    log('script: a correr %s' % caminho)
+    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t0 = time.time()
+    while not os.path.exists(fim_) and time.time() - t0 < 4 * 3600:
+        time.sleep(1)
+    if not os.path.exists(fim_):
+        return False, 'O instalador não terminou (4 horas).', None
+    with open(fim_) as f:
+        codigo = f.read().strip()
+    shutil.rmtree(os.path.dirname(fim_), ignore_errors=True)
+    time.sleep(3)                                          # o que ele lançou a seguir (serviços…) acaba de se pôr
+    # as pastas «contentor» (~/.config, ~/.local/share, /usr/local/bin…) nunca são do programa, mesmo que o
+    # instalador as tenha criado: regista-se o que ele pôs DENTRO delas
+    contentores = {os.path.expanduser(r) for r, _p in SITIOS} | {os.path.join(CASA, x) for x in (
+        '.config', '.local', '.local/share', '.local/bin', '.local/lib', '.local/state', '.config/systemd',
+        '.local/share/applications', '.local/share/icons', '.local/share/icons/hicolor', '.local/share/mime')} | {
+        '/usr/local/bin', '/usr/local/lib', '/usr/local/share', '/usr/local/share/applications', '/usr/local/sbin',
+        '/usr/local/share/icons', '/usr/local/etc', '/usr/share/icons/hicolor', '/etc/systemd/system/multi-user.target.wants',
+        '/etc/systemd/system/graphical.target.wants', '/etc/systemd/system/default.target.wants'}
+    novos = sorted(p for p in fotografia_sistema() - antes if p not in contentores
+                   and not re.search(r'/icons/hicolor/[^/]+(/apps)?$', p))
+    novos = [p for p in novos if not any(p.startswith(q + os.sep) for q in novos)]      # só o de cima
+    pac_novos = sorted(l.split(' ', 1)[1] for l in pacotes_instalados() - pac_antes if l.startswith('ii '))
+    log('script: terminou (%s); novo: %s; pacotes: %s' % (codigo, novos, pac_novos))
+    if not novos and not pac_novos:
+        return False, 'O instalador terminou (código %s) sem instalar nada.' % codigo, None
+    desks = []
+    for p in novos:
+        cands = [p] if p.endswith('.desktop') else \
+            [os.path.join(r, f) for r, _d, fs in os.walk(p) for f in fs if f.endswith('.desktop')] if os.path.isdir(p) else []
+        for d in cands:
+            if '/applications' in d:
+                e = ler_desktop(d)
+                if e.get('Name') and e.get('NoDisplay', '').lower() != 'true' and e.get('Type', 'Application') == 'Application':
+                    desks.append(d)
+    for pk in pac_novos:                                   # (um .deb que o script instalou pelo apt)
+        for f in correr(['dpkg', '-L', pk]).stdout.splitlines():
+            if f.startswith('/usr/share/applications/') and f.endswith('.desktop') and f not in desks:
+                desks.append(f)
+    unidades = sorted({os.path.basename(p) for p in novos if re.search(r'\.(service|timer|socket|path)$', p)}
+                      | {os.path.basename(f) for p in novos if os.path.isdir(p) for r, _d, fs in os.walk(p) for f in fs
+                         if re.search(r'/systemd/(system|user)', r) and re.search(r'\.(service|timer|socket|path)$', f)})
+    if desks:
+        nome = ler_desktop(desks[0]).get('Name', nome)
+    ULTIMO.update(tipo='script', ficheiros=novos, pacotes_script=pac_novos, unidades=unidades, desktops=desks,
+                  resumo='instalado pelo instalador do fabricante (%s)' % nome_f)
+    return True, nome, (desks[0] if desks else None)
 
 
 # ---------------------------------------------------------------- .deb
@@ -536,6 +1197,8 @@ def instalar_deb(caminho):
         return False, res.get('erro') or 'A instalação falhou.', None
     apps = [a for a in res.get('apps', []) if ler_desktop(a).get('NoDisplay', 'false').lower() != 'true']
     nome = ler_desktop(apps[0]).get('Name', res.get('pacote')) if apps else res.get('pacote')
+    ULTIMO.update(tipo='deb', pacote=res.get('pacote'), pecas=res.get('pecas', []), resumo=res.get('resumo', ''),
+                  desktops=apps)
     return True, nome, (apps[0] if apps else None)
 
 
@@ -561,6 +1224,7 @@ def loja_apt(pacote):
     if not res.get('ok'):
         return False, res.get('erro') or 'A instalação falhou.', None
     apps = [a for a in res.get('apps', []) if ler_desktop(a).get('NoDisplay', 'false').lower() != 'true']
+    ULTIMO.update(tipo='deb', pacote=pacote, pecas=res.get('pecas', []), resumo=res.get('resumo', ''), desktops=apps)
     return True, (ler_desktop(apps[0]).get('Name') if apps else pacote), (apps[0] if apps else None)
 
 
@@ -701,11 +1365,16 @@ def loja_site(url, nome='', icone_url='', ident=''):
                            'Comment=%s, numa janela própria' % host, 'Exec=%s' % navegador_app(url).replace('%', '%%'),
                            'Icon=%s' % icone, 'Categories=Network;WebBrowser;', 'Terminal=false',
                            'X-CarinaeOS-Site=%s' % url]) + '\n')
+    ULTIMO.update(tipo='site', ficheiros=[icone] if icone.startswith(SITES_DIR) else [])
     return True, nome, d
 
 
 def loja_remover_appimage(desktop):
     d = os.path.realpath(desktop)
+    if not os.path.lexists(d):
+        # 16/12: o atalho já tinha sido tirado (p. ex. duas vezes seguidas na Órbita): só se arruma o resto
+        sair_de_tudo(desktops=[d])
+        return True, os.path.basename(d), None
     if not (d.startswith(os.path.realpath(APPS) + os.sep) and os.path.basename(d).startswith(('carinae-appimage-', 'carinae-programa-', 'carinae-site-'))):
         return False, 'Não fui eu que instalei este programa.', None
     e = ler_desktop(d)
@@ -723,19 +1392,190 @@ def loja_remover_appimage(desktop):
     if ic.startswith(base) or ic.startswith(os.path.realpath(SITES_DIR) + os.sep):
         try: os.remove(ic)
         except OSError: pass
-    os.remove(d)
+    try:
+        os.remove(d)
+    except FileNotFoundError:
+        pass
+    sair_de_tudo(desktops=[d])
     return True, e.get('Name', ''), None
 
 
 def loja_remover_deb(pacote):
-    r = correr(['pkexec', AJUDANTE, '--remover', pacote], timeout=1900)
+    # pelo remover-pacote: a mesma parte de administrador, mas a pergunta da senha diz «desinstalar»
+    r = correr(['pkexec', REMOVER, pacote], timeout=1900)
     res = {}
     for linha in (r.stdout or '').splitlines():
         if linha.startswith('RESULTADO '):
             res = json.loads(linha[10:])
     if r.returncode in (126, 127) and not res:
         return False, 'Cancelado (a senha não foi confirmada).', None
+    if res.get('ok'):
+        sair_de_tudo(pacote=pacote)
     return bool(res.get('ok')), (res.get('erro') or pacote), None
+
+
+def sair_de_tudo(desktops=(), pacote=''):
+    """Depois de desinstalar pela Órbita: o app sai da Dock e o recibo vai-se (e as peças que só ele usava)."""
+    r = recibos.de(desktop=desktops[0] if desktops else '', pacote=pacote) if recibos else None
+    nomes = [os.path.basename(x) for x in list(desktops) + (r.get('desktops', []) if r else [])]
+    if nomes and shutil.which('carinaeos-dock-adicionar'):
+        correr(['carinaeos-dock-adicionar', '--tirar'] + sorted(set(nomes)), timeout=10)
+    if r:
+        pecas = [p for p in r.get('pecas', []) if p not in recibos.pecas_em_uso(r['id'])]
+        if pecas and r.get('tipo') in ('appimage', 'programa'):
+            correr(['pkexec', REMOVER, '--pecas'] + pecas, timeout=1800)
+        recibos.apagar(r)
+
+
+# ---------------------------------------------------------------- depois de instalar: recibo, Dock e conferir
+def guardar_recibo(nome, desk, origem=''):
+    """O que esta instalação pôs, para a desinstalação (Configurações › Aplicativos) tirar tudo."""
+    if not recibos or not ULTIMO.get('tipo'):
+        return
+    desktops = list(dict.fromkeys(([desk] if desk else []) + ULTIMO.get('desktops', [])))
+    ident = ('deb:' + ULTIMO['pacote']) if ULTIMO.get('pacote') else ('flatpak:' + ULTIMO['flatpak']) \
+        if ULTIMO.get('flatpak') else ('script:' + re.sub(r'[^a-z0-9]+', '-', nome.lower()).strip('-')) \
+        if ULTIMO.get('tipo') == 'script' else os.path.basename(desk or nome)
+    try:
+        recibos.gravar(ident, nome=nome, tipo=ULTIMO['tipo'], desktops=desktops, ficheiros=ULTIMO.get('ficheiros', []),
+                       pastas=ULTIMO.get('pastas', []), pacote=ULTIMO.get('pacote', ''), pecas=sorted(set(ULTIMO.get('pecas', []))),
+                       flatpak=ULTIMO.get('flatpak', ''), resumo=ULTIMO.get('resumo', ''), origem=origem,
+                       instalador=ULTIMO.get('instalador', False), pacotes_script=ULTIMO.get('pacotes_script', []),
+                       unidades=ULTIMO.get('unidades', []))
+    except OSError as e:
+        log('recibo: %s' % e)
+
+
+def por_na_dock(desk):
+    if desk and os.path.isfile(desk) and shutil.which('carinaeos-dock-adicionar'):
+        correr(['carinaeos-dock-adicionar', desk], timeout=10)
+
+
+def comando_de(desk, para_conferir=False):
+    """O comando do .desktop, sem os %U/%f nem os @@ do Flatpak (para o correr e ver se abre)."""
+    e = ler_desktop(desk)
+    # 1.º as regras de escrita do ficheiro (\\ \s \n \t \r), depois as aspas do comando: o Wine escreve
+    # «C:\\\\Program\\ Files…» e só assim o caminho chega inteiro ao programa
+    exe = re.sub(r'\\([\\snrt])', lambda m: {'s': ' ', 'n': '\n', 'r': '\r', 't': '\t'}.get(m.group(1), '\\'),
+                 e.get('Exec', ''))
+    try:
+        partes = shlex.split(exe)
+    except ValueError:
+        return None, None
+    partes = [x for x in partes if not re.fullmatch(r'%[a-zA-Z%]|@@[uf]?', x)]
+    if e.get('X-CarinaeOS-Windows') and para_conferir:
+        # o atalho do Windows (.lnk) abre e volta logo: para conferir espera-se pelo programa (start /wait) e
+        # deixam-se ver os erros do Wine (no uso normal ficam calados)
+        partes = ['WINEDEBUG=err+all,fixme-all' if x == 'WINEDEBUG=-all' else x for x in partes]
+        i = next((k for k, x in enumerate(partes) if os.path.basename(x) in ('wine', 'wine-stable', 'wine64')), None)
+        if i is not None and i + 1 < len(partes) and partes[i + 1].lower().endswith('.lnk'):
+            partes[i + 1:i + 1] = ['start', '/wait']
+    return (partes or None), (e.get('Path') or None)
+
+
+def diagnostico(texto):
+    """Porque é que não abriu, pelo que o programa escreveu: (tipo, detalhe)."""
+    libs = re.findall(r'error while loading shared libraries: ([^:\s]+)', texto)
+    if 'libfuse.so.2' in texto or re.search(r'AppImages? require[s]? FUSE', texto):
+        libs.append('libfuse.so.2')
+    if re.search(r'xcb-cursor0|libxcb-cursor', texto):
+        libs.append('libxcb-cursor.so.0')
+    if libs:
+        return 'pecas', sorted(set(libs))
+    if re.search(r'SUID sandbox helper binary|chrome-sandbox|No usable sandbox', texto):
+        return 'sandbox', ''
+    m = re.search(r"version [`']?(GLIBC_[\d.]+)'? not found", texto)
+    if m:
+        return 'sistema', 'precisa de uma versão do sistema mais nova (%s)' % m.group(1)
+    if 'Exec format error' in texto:
+        return 'sistema', 'é para outro tipo de processador'
+    linhas = [l.strip() for l in texto.splitlines() if l.strip()]
+    return 'outro', (linhas[-1][:200] if linhas else 'fechou logo ao abrir, sem dizer porquê')
+
+
+def abrir_e_conferir(desk, nome):
+    """Abre o app como a Dock o abriria e fica 12 s a ver. Se fechar com erro: descobre porquê e, se faltar uma
+    peça do sistema, pede autorização para a instalar e tenta outra vez. Devolve (abriu, motivo)."""
+    if not desk or not os.path.isfile(desk):
+        return True, ''
+    pasta_log = os.path.join(CASA, '.cache/carinaeos/instalar-teste')
+    os.makedirs(pasta_log, exist_ok=True)
+    for f in os.listdir(pasta_log):                       # os registos de testes antigos (mais de 1 dia)
+        try:
+            if time.time() - os.path.getmtime(os.path.join(pasta_log, f)) > 86400:
+                os.remove(os.path.join(pasta_log, f))
+        except OSError:
+            pass
+    ja_tentado = set()
+    for _tentativa in range(3):
+        cmd, cwd = comando_de(desk, para_conferir=True)
+        if not cmd:
+            abrir_desktop(desk)
+            return True, ''
+        reg = os.path.join(pasta_log, '%s-%d.log' % (os.path.basename(desk), int(time.time())))
+        with open(reg, 'w') as saida:
+            try:
+                proc = subprocess.Popen(cmd, cwd=cwd if cwd and os.path.isdir(cwd) else None, stdin=subprocess.DEVNULL,
+                                        stdout=saida, stderr=saida, start_new_session=True)
+            except OSError as e:
+                return False, 'não consegui arrancar o programa (%s)' % e.strerror
+        rc, t0 = None, time.time()
+        while time.time() - t0 < 12:
+            rc = proc.poll()
+            if rc is not None:
+                break
+            time.sleep(0.3)
+        if rc is None or rc == 0:           # está aberto (ou passou a janela a outro que já estava aberto)
+            log('conferido: %s abriu' % nome)
+            return True, ''
+        with open(reg, errors='replace') as f:
+            texto = f.read()[-12000:]
+        tipo_, det = diagnostico(texto)
+        log('conferido: %s NÃO abriu (código %s): %s %s' % (nome, rc, tipo_, det))
+        fim_txt = [l for l in texto.splitlines() if l.strip()][-20:]
+        if fim_txt:
+            log('conferido: o que %s escreveu (fim):\n    %s' % (nome, '\n    '.join(fim_txt)))
+        if tipo_ == 'pecas' and tuple(det) not in ja_tentado:
+            ja_tentado.add(tuple(det))
+            _falta, pac, sem = pacotes_para(det)
+            if not pac:
+                return False, 'falta uma peça que não está nos repositórios (%s)' % ', '.join(sem or det)
+            if not perguntar('Falta uma peça para %s abrir' % nome,
+                             'Para abrir, %s precisa de: %s.\n\nVem dos repositórios oficiais do Debian. '
+                             'Instalar agora? (é pedida a senha)' % (nome, ', '.join(pac)), 'Instalar'):
+                return False, 'falta instalar: %s' % ', '.join(pac)
+            avisar('A instalar o que falta…', ', '.join(pac), tempo=0)
+            r = correr(['pkexec', AJUDANTE, '--bibliotecas'] + pac, timeout=1800)
+            res = {}
+            for linha in (r.stdout or '').splitlines():
+                if linha.startswith('RESULTADO '):
+                    res = json.loads(linha[10:])
+            if not res.get('ok'):
+                return False, res.get('erro') or 'não consegui instalar %s' % ', '.join(pac)
+            ULTIMO.setdefault('pecas', []).extend(res.get('pecas') or pac)
+            continue
+        if tipo_ == 'sandbox' and 'sandbox' not in ja_tentado and os.path.dirname(desk) == APPS \
+                and os.path.basename(desk).startswith(('carinae-appimage-', 'carinae-programa-')):
+            # Electron dentro de um AppImage: o "chrome-sandbox" não pode ter as permissões de que precisa
+            ja_tentado.add('sandbox')
+            with open(desk, encoding='utf-8') as f:
+                txt = f.read()
+            txt = re.sub(r'^(Exec=.*?)( %[uUfF])?$', lambda m: m.group(1) + ' --no-sandbox' + (m.group(2) or ''),
+                         txt, count=1, flags=re.M)
+            with open(desk, 'w', encoding='utf-8') as f:
+                f.write(txt)
+            continue
+        return False, det
+    return False, 'continua a não abrir'
+
+
+def depois_de_instalar(nome, desk, origem=''):
+    """Recibo + Dock + abrir para conferir. Devolve (abriu, motivo)."""
+    if desk:
+        por_na_dock(desk)
+    abriu, motivo = abrir_e_conferir(desk, nome) if desk else (True, '')
+    guardar_recibo(nome, desk, origem)          # depois de conferir: com as peças que se instalaram pelo caminho
+    return abriu, motivo
 
 
 # ---------------------------------------------------------------- principal
@@ -756,15 +1596,20 @@ def instalar(caminho):
     except OSError:
         return 0                                # já está a ser instalado (dois cliques a mais)
     nome_f = os.path.basename(caminho)
-    avisar('A instalar…', nome_f + (' — vai pedir a senha de administrador' if t == 'deb' else ''), tempo=0)
+    if t not in ('windows', 'script'):   # (estes dizem eles mesmos o que estão a fazer)
+        avisar('A instalar…', nome_f + (' — vai pedir a senha de administrador' if t == 'deb' else ''), tempo=0)
     log('pedido: %s (%s)' % (caminho, t))
     try:
         if t == 'deb':
             ok, msg, desk = instalar_deb(caminho)
         elif t == 'appimage':
             ok, msg, desk = instalar_appimage(caminho)
-        elif t in ('binario', 'pasta', 'zip'):
+        elif t in ('binario', 'pasta', 'zip', 'tar'):
             ok, msg, desk = instalar_programa(caminho, t)
+        elif t == 'script':
+            ok, msg, desk = instalar_script(caminho)
+        elif t == 'windows':
+            ok, msg, desk = instalar_windows(caminho)
         else:
             ok, msg, desk = instalar_flatpak(caminho, t)
     except Exception as e:
@@ -772,11 +1617,67 @@ def instalar(caminho):
     log(('OK ' if ok else 'FALHOU ') + str(msg))
     if ok:
         atualizar_lancador()
-        avisar('Instalado: %s' % msg, 'Já está no lançador.' if desk else '', 'emblem-ok-symbolic')
-        abrir_desktop(desk)
-        return 0
+        if not desk:
+            # sem janela (um serviço, uma ferramenta): instalado na mesma, e desinstala-se em Aplicativos
+            guardar_recibo(msg if ULTIMO.get('tipo') == 'script' else (ULTIMO.get('resumo') or msg), None, caminho)
+            avisar('Instalado: %s' % msg, 'Não tem janela própria (trabalha por trás). '
+                   'Está em Configurações › Aplicativos, para o poder desinstalar.', 'emblem-ok-symbolic', tempo=10000)
+            return 0
+        avisar('Instalado: %s' % msg, 'A abrir para conferir…', 'emblem-ok-symbolic')
+        abriu, motivo = depois_de_instalar(msg, desk, caminho)
+        if abriu:
+            avisar('Pronto: %s' % msg, 'Está aberto, no lançador e na Dock.', 'emblem-ok-symbolic')
+            return 0
+        if ULTIMO.get('feito_em') == 'electron':
+            motivo = ('é feito em Electron (um Chromium por dentro), e estes programas quase nunca funcionam no Wine. '
+                      'Procure a versão para Linux (.deb, AppImage ou Flatpak), que se instala com duplo clique')
+        elif ULTIMO.get('feito_em') == '.net':
+            motivo = ('precisa do .NET recente da Microsoft, que quase nunca funciona no Wine. '
+                      'Procure uma versão para Linux, se houver')
+        if perguntar('%s foi instalado, mas não abre' % msg,
+                     'Motivo: %s.\n\nPode desinstalá-lo em Configurações › Aplicativos (sai tudo, sem rastros).' % motivo,
+                     'Desinstalar'):
+            subprocess.Popen(['carinaeos-configuracoes', 'aplicativos', msg], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return 1
     avisar('Não foi instalado', msg, 'dialog-warning', tempo=10000)
     return 1
+
+
+def duplo_clique(caminho):
+    """Duplo clique num ficheiro que PODE ser para instalar. Os pacotes (.deb, Flatpak, AppImage, .exe) instalam-se
+    logo. Um .zip/.tar ou um programa solto fora das Transferências pode ser só para abrir: pergunta-se. Um
+    instalador de fabricante (.sh/.run) pergunta sempre (dentro de instalar_script). O resto abre como sempre."""
+    t = tipo(caminho)
+
+    def abrir_normal():
+        os.execv('/usr/bin/xdg-open', ['xdg-open', caminho])
+    if t is None:
+        abrir_normal()
+    transf = any(os.path.abspath(caminho).startswith(os.path.join(CASA, d) + os.sep)
+                 for d in ('Downloads', 'Transferências', 'Transferencias'))
+    if t in ('zip', 'tar', 'binario', 'pasta') and not transf:
+        i = escolher('%s tem um programa para Linux' % os.path.basename(caminho),
+                     'Quer instalá-lo (fica no lançador, na Dock e em Aplicativos) ou só abrir o ficheiro?',
+                     ['Instalar', 'Só abrir', 'Cancelar'])
+        if i == 1:
+            if t == 'binario':
+                os.execv(caminho, [caminho]) if os.access(caminho, os.X_OK) else abrir_normal()
+            abrir_normal()
+        if i != 0:
+            return 0
+    if t == 'script' and caminho.lower().endswith('.sh'):
+        # os .sh também são scripts do dia a dia: primeiro saber se é para instalar
+        i = escolher('%s é um script' % os.path.basename(caminho),
+                     'Se for o instalador de um programa, o CarinaeOS corre-o e regista tudo o que ele instalar. '
+                     'Se não, abre-o para ler.', ['Instalar o programa', 'Abrir para ler', 'Cancelar'])
+        if i == 1:
+            abrir_normal()
+        if i != 0:
+            return 0
+        global SCRIPT_CONFIRMADO
+        SCRIPT_CONFIRMADO = True
+    return instalar(caminho)
 
 
 def testar():
@@ -792,6 +1693,7 @@ def testar():
     v('regra de senha (polkit)', os.path.isfile('/usr/share/polkit-1/actions/org.carinaeos.instalar.policy'))
     v('agente de senha a correr', correr(['pgrep', '-u', str(os.getuid()), '-f', 'carinae-senha|polkit.*agent']).returncode == 0)
     v('gio (abrir no fim)', bool(shutil.which('gio')))
+    v('Wine (programas do Windows)', wine_ok(), '' if wine_ok() else '(instala-se sozinho, com autorização, no 1.º .exe)')
     for mt in ('application/vnd.debian.binary-package', 'application/vnd.flatpak.ref', 'application/vnd.appimage'):
         r = correr(['xdg-mime', 'query', 'default', mt])
         v('2 cliques: ' + mt.split('/')[1], 'carinaeos-instalar' in (r.stdout or ''), (r.stdout or '').strip())
@@ -815,15 +1717,27 @@ def main():
         except Exception as e:
             ok, msg, desk = False, 'Erro inesperado: %s' % e, None
         log('%s %s: %s %s' % (a[0], a[1], 'OK' if ok else 'FALHOU', msg))
+        if ok:
+            atualizar_lancador()
         if ok and not a[0].startswith('--remover'):
-            atualizar_lancador()
-        elif ok:
-            atualizar_lancador()
+            por_na_dock(desk)
+            guardar_recibo(msg, desk, a[1])
         resultado(ok, mensagem=msg, desktop=desk or '')
         if not LOJA:
             avisar(('Pronto: %s' % msg) if ok else 'Não foi possível', '' if ok else msg,
                    'emblem-ok-symbolic' if ok else 'dialog-warning')
         return 0 if ok else 1
+    if a[0] == '--arrumar-windows':                # atalhos crus do Wine -> atalhos do CarinaeOS
+        print('\n'.join(arrumar_windows()))
+        return 0
+    if a[0] == '--conferir' and len(a) > 1:        # abre um app e diz porque não abre (o registo fica no log)
+        abriu, motivo = abrir_e_conferir(a[1], ler_desktop(a[1]).get('Name', a[1]))
+        print('abriu' if abriu else 'NÃO abriu: %s' % motivo)
+        return 0 if abriu else 1
+    if a[0] == '--limpar-windows':                 # caixas do Wine que ficaram sem programa
+        t = limpar_windows()
+        print('caixas apagadas: %s' % (', '.join(t) or 'nenhuma'))
+        return 0
     if a[0] == '--so-x11':                         # o programa só sabe X11?
         try:
             l = bibliotecas_pedidas(a[1])
@@ -831,7 +1745,9 @@ def main():
             return 1
         return 0 if any(x.startswith(('libxcb', 'libX11')) for x in l) and not any(x.startswith('libwayland-client') for x in l) else 1
     if a[0] == '--e-programa':                     # para o xdg-open: é um programa solto (ou .zip com um)?
-        return 0 if len(a) > 1 and tipo(caminho_de(a[1])) in ('binario', 'zip') else 1
+        return 0 if len(a) > 1 and tipo(caminho_de(a[1])) in ('binario', 'zip', 'tar') else 1
+    if a[0] == '--duplo-clique' and len(a) == 2:   # o xdg-open manda para aqui tudo o que pode ser instalável
+        return duplo_clique(caminho_de(a[1]))
     rc = 0
     for arg in a:
         rc |= instalar(caminho_de(arg))

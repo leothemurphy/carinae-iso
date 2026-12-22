@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Supernova
+Comment=Passou para as Configurações
+Exec=carinaeos-configuracoes aparencia
+Icon=carinaeos-supernova
+NoDisplay=true

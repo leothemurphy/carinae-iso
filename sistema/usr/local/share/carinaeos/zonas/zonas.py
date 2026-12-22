@@ -67,6 +67,22 @@ def gravar(lista):
     return ''
 
 
+def area_wayland():
+    """Na sessão Wayland, um programa não escolhe onde fica: o editor abre em ecrã inteiro e pergunta à
+    Gravidade-wl onde está a área útil do monitor (o do rato). Devolve [mx, my, ml, ma, ux, uy, ul, ua] ou None."""
+    if not os.environ.get('WAYLAND_DISPLAY'):
+        return None
+    try:
+        r = subprocess.run(['gravidade-wl', '--enviar', 'area-util'], capture_output=True, text=True, timeout=3)
+        p = r.stdout.split()          # «ok mx my ml ma ux uy ul ua»
+        v = [int(x) for x in p[1:9]] if p[:1] == ['ok'] else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if len(v) != 8 or v[2] < 200 or v[3] < 200 or v[6] < 100 or v[7] < 100:
+        return None
+    return v
+
+
 def principal():
     if '--ler' in sys.argv:          # para testar sem ecrã
         print(ler())
@@ -80,10 +96,23 @@ def principal():
         def __init__(self):
             super().__init__()
             self._msg = ''
+            self._wl = area_wayland()
 
         @Property('QVariantList', notify=mudou)
         def guardadas(self):
             return ler()
+
+        @Property(bool, constant=True)
+        def wayland(self):
+            return self._wl is not None
+
+        @Property('QVariantList', constant=True)
+        def util(self):
+            """No Wayland o editor fica em ecrã inteiro: onde está, dentro dele, a área útil [x, y, l, a]."""
+            if not self._wl:
+                return []
+            mx, my, _mw, _mh, ux, uy, uw, uh = self._wl
+            return [ux - mx, uy - my, uw, uh]
 
         @Property('QVariantList', constant=True)
         def area(self):
