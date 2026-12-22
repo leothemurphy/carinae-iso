@@ -1,6 +1,6 @@
-ENTRARAM (46641)
+ENTRARAM (46627)
 
-FICARAM DE FORA (1732)
+FICARAM DE FORA (1746)
 etc/X11/Xwrapper.config
 etc/X11/xorg.conf.d/00-keyboard.conf
 etc/apparmor.d/claude-desktop
@@ -34,6 +34,18 @@ etc/apt/sources.list.d/twindesk.list
 etc/apt/trusted.gpg.d/chrome-remote-desktop.gpg
 etc/at.deny
 etc/ca-certificates.conf
+etc/calamares/branding/carinaeos/branding.desc
+etc/calamares/branding/carinaeos/calamares-boasvindas.jpg
+etc/calamares/branding/carinaeos/calamares-logo.png
+etc/calamares/branding/carinaeos/calamares-navigation.qml
+etc/calamares/branding/carinaeos/calamares-sidebar.qml
+etc/calamares/branding/carinaeos/calamares-slide1.jpg
+etc/calamares/branding/carinaeos/calamares-slide2.jpg
+etc/calamares/branding/carinaeos/calamares-slide3.jpg
+etc/calamares/branding/carinaeos/calamares-slide4.jpg
+etc/calamares/branding/carinaeos/calamares-slide5.jpg
+etc/calamares/branding/carinaeos/show.qml
+etc/calamares/modules/locale.conf
 etc/carinaeos/convidado-criado
 etc/carinaeos/firewall.nft.antes-entregar-qr
 etc/carinaeos/firewall.nft.antes-ipad-avanti
@@ -769,6 +781,7 @@ usr/local/man
 usr/local/sbin/carinae-gparted-root
 usr/local/sbin/carinaeos-montar-rede
 usr/local/share/applications/avanti.desktop
+usr/local/share/applications/calamares.desktop
 usr/local/share/applications/carinae-energia-ajustes.desktop.antes-carinae-20261128-222127
 usr/local/share/applications/carinae-telas.desktop.antes-carinae-20261128-222127
 usr/local/share/applications/carinaeos-armazenamento.desktop.antes-armazenamento2
@@ -1397,6 +1410,7 @@ usr/share/fonts/truetype/fonts-japanese-gothic.ttf
 usr/share/gnome-shell/search-providers/com.anthropic.Claude.search-provider.ini
 usr/share/icons/Adwaita/16x16/mimetypes/x-office-spreadsheet.png
 usr/share/icons/Adwaita/scalable/mimetypes/x-office-spreadsheet.svg
+usr/share/icons/WhiteSur/apps/scalable/calamares.svg
 usr/share/icons/hicolor/scalable/apps/carinaeos-arquivos.svg.antes-carinae-20261127-102451
 usr/share/icons/hicolor/scalable/apps/carinaeos-arquivos.svg.antes-icones
 usr/share/icons/hicolor/scalable/apps/carinaeos-casa.svg.antes-icones

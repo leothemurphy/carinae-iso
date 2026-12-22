@@ -52,7 +52,6 @@ ENTRA = [r'^usr/local/bin/(carinae|carinaeos|startcarinae|gravidade|aurora|eta)'
          r'^etc/apt/apt\.conf\.d/(20auto-upgrades|50unattended-upgrades|52carinaeos|80carinaeos)',
          r'^etc/apt/preferences\.d/carinaeos-sid$',
          r'^etc/apt/sources\.list\.d/carinaeos-sid\.list$',
-         r'^etc/calamares/',
          r'^etc/carinaeos/(escudo\.json|firewall\.nft)$',
          r'^etc/(chromium|opt/chrome)/policies/',
          r'^etc/firefox/policies/',
@@ -81,6 +80,7 @@ FORA = [r'\.antes', r'\.bom$', r'\.com-tema$', r'\.copia$', r'\.removidos', r'\.
         r'__pycache__', r'\.pyc$', r'\.orig$', r'~$',
         r'smb-.*\.cred', r'montar-rede', r'(senha|token|segredo|secret)s?\.(json|txt|conf)$',
         r'/marca/antigo-', r'escondida-carinaeos$',
+        r'calamares',   # o Calamares saiu da ISO (22/12): o instalador é o do CarinaeOS
         # as apps próprias de código fechado entram só pelos .deb (hook 0300-apps-proprias): nada delas
         # instalado à mão no PC (código, cópias antigas, lançadores e ícones repetidos)
         r'^usr/local/(.*/)?avanti[^/]*$', r'^usr/local/share/avanti/',
