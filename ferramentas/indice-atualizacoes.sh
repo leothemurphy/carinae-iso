@@ -11,7 +11,7 @@ FPR=63147861685513FBE56E947603C164B73D57BC45
 gpg --list-secret-keys "$FPR" >/dev/null 2>&1 || { echo "falta a chave privada das atualizações ($FPR)"; exit 1; }
 mkdir -p "$O"
 cd "$P"
-ls ./*.deb >/dev/null
+ls ./*.deb >/dev/null 2>&1 || echo "(sem pacotes: índice vazio — serve para o repositório já existir)"
 apt-ftparchive packages . > "$O/Packages"
 gzip -9nc "$O/Packages" > "$O/Packages.gz"
 cd "$O"
@@ -26,6 +26,7 @@ gpg --batch --yes --local-user "$FPR" --digest-algo SHA512 -abs -o Release.gpg R
 # confirmar: a assinatura é a certa e cada .deb bate com o Packages
 gpgv --keyring "$D/atualizador/usr/share/keyrings/carinaeos-atualizacoes.gpg" InRelease
 awk '/^Filename:/{f=$2} /^SHA256:/{print $2, f}' Packages | while read -r h f; do
+  [ -n "$f" ] || continue
   [ "$(sha256sum "$P/$f" | cut -d' ' -f1)" = "$h" ] || { echo "ERRO: $f não bate"; exit 1; }
 done
 echo "índice: $(grep -c '^Package:' Packages) pacotes"; grep -E '^(Package|Version):' Packages | paste - - | sed 's/Package: //; s/\tVersion: / /'

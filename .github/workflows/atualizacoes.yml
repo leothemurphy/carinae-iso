@@ -34,6 +34,9 @@ jobs:
         run: |
           set -e
           gpgv --keyring atualizador/usr/share/keyrings/carinaeos-atualizacoes.gpg atualizacoes/repo/InRelease
+          gh release view atualizacoes >/dev/null 2>&1 || gh release create atualizacoes --prerelease --latest=false \
+            --title "CarinaeOS — atualizações" \
+            --notes "O repositório das atualizações do CarinaeOS (apt). Não é para baixar à mão: o app Atualizações trata de tudo."
           ja=$(gh release view atualizacoes --json assets --jq '.assets[] | "\(.name) \(.size)"')
           awk '/^Filename:/{f=$2; sub(/^\.\//, "", f)} /^Size:/{print f, $2}' atualizacoes/repo/Packages | while read -r f t; do
             echo "$ja" | grep -qxF "$f $t" || { echo "ERRO: $f ($t bytes) não está na release atualizacoes"; exit 1; }
@@ -46,8 +49,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp atualizador/usr/share/keyrings/carinaeos-atualizacoes.gpg carinaeos-atualizacoes.gpg
-          gh release upload atualizacoes --clobber atualizacoes/repo/Packages atualizacoes/repo/Packages.gz \
-            atualizacoes/repo/Release atualizacoes/repo/Release.gpg atualizacoes/ligar-atualizacoes.sh carinaeos-atualizacoes.gpg
+          f=""
+          for x in atualizacoes/repo/Packages atualizacoes/repo/Packages.gz atualizacoes/repo/Release atualizacoes/repo/Release.gpg \
+                   atualizacoes/ligar-atualizacoes.sh carinaeos-atualizacoes.gpg; do
+            [ -s "$x" ] && f="$f $x" || echo "(vazio, não se envia: $x)"     # o GitHub não aceita anexos vazios
+          done
+          gh release upload atualizacoes --clobber $f
           # o InRelease por último: é ele que diz ao apt que há um índice novo
           gh release upload atualizacoes --clobber atualizacoes/repo/InRelease
           gh release view atualizacoes --json assets --jq '.assets[].name'
