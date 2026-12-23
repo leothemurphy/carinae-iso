@@ -907,6 +907,7 @@ PlasmoidItem {
         // estrela do Launchpad, no meio
         Item {
             id: estrela
+            objectName: "pp-lotus"      // os primeiros passos destacam-no
             readonly property real s: dock.escala(dock.meio)
             property real pulo: 0
             width: dock.larguraSlot(s)

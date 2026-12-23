@@ -1,6 +1,6 @@
-ENTRARAM (46627)
+ENTRARAM (46630)
 
-FICARAM DE FORA (1746)
+FICARAM DE FORA (1753)
 etc/X11/Xwrapper.config
 etc/X11/xorg.conf.d/00-keyboard.conf
 etc/apparmor.d/claude-desktop
@@ -15,7 +15,6 @@ etc/apparmor.d/local/usr.bin.man
 etc/apparmor.d/local/usr.sbin.cups-browsed
 etc/apparmor.d/local/usr.sbin.cupsd
 etc/apparmor.d/samba/smbd-shares
-etc/apparmor.d/termius-app
 etc/apparmor.d/tunables/home.d/ubuntu
 etc/apparmor.d/tunables/xdg-user-dirs.d/site.local
 etc/apparmor.d/twindesk
@@ -904,6 +903,7 @@ usr/local/share/carinaeos-wl/shell/barra/Relogio.qml.antes-carinae-20261128-2254
 usr/local/share/carinaeos-wl/shell/barra/Volume.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos-wl/shell/dock/Dock.qml.antes-apps-barra
 usr/local/share/carinaeos-wl/shell/dock/Dock.qml.antes-apps-recibos
+usr/local/share/carinaeos-wl/shell/dock/Dock.qml.antes-primeiros-passos
 usr/local/share/carinaeos-wl/shell/dock/Efeito.qml.antes-apps-pequenos
 usr/local/share/carinaeos-wl/shell/dock/Faixa.qml.antes-aparencia
 usr/local/share/carinaeos-wl/shell/dock/FundoIcone.qml.antes-carinae-20261128-225400
@@ -916,11 +916,13 @@ usr/local/share/carinaeos-wl/shell/shell/AreaNova.qml.antes-carinae-20261128-225
 usr/local/share/carinaeos-wl/shell/shell/Avisos.qml.antes-revisao
 usr/local/share/carinaeos-wl/shell/shell/BarraLotus.qml.antes-apps-barra
 usr/local/share/carinaeos-wl/shell/shell/BarraLotus.qml.antes-barra-areas-monitor
+usr/local/share/carinaeos-wl/shell/shell/BarraLotus.qml.antes-primeiros-passos
 usr/local/share/carinaeos-wl/shell/shell/CursorGrande.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos-wl/shell/shell/Desligar.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos-wl/shell/shell/Fundo.qml.antes-menufundo
 usr/local/share/carinaeos-wl/shell/shell/JanelaDock.qml.antes-supernova-fim
 usr/local/share/carinaeos-wl/shell/shell/Main.qml.antes-carinae-20261128-205509
+usr/local/share/carinaeos-wl/shell/shell/Main.qml.antes-primeiros-passos
 usr/local/share/carinaeos-wl/shell/shell/MenuFundo.qml.antes-menu-fundo
 usr/local/share/carinaeos-wl/shell/shell/Mesa.qml.antes-icone
 usr/local/share/carinaeos-wl/shell/shell/TrocaArea.qml.antes-carinae-20261129-102300
@@ -979,7 +981,9 @@ usr/local/share/carinaeos/pdf/Main.qml.antes-rede-teclas
 usr/local/share/carinaeos/pulsar/Main.qml.antes-carinae-20261129-102300
 usr/local/share/carinaeos/pulsar/Main.qml.antes-rede-teclas
 usr/local/share/carinaeos/restaurar/Main.qml.antes-1312
+usr/local/share/carinaeos/restaurar/Main.qml.antes-progresso
 usr/local/share/carinaeos/restaurar/restaurar.py.antes-1312
+usr/local/share/carinaeos/restaurar/restaurar.py.antes-progresso
 usr/local/share/carinaeos/sessao.conf.exemplo.antes-carinae-20261126-195314
 usr/local/share/carinaeos/shell/barra/Agenda.qml.antes-leve
 usr/local/share/carinaeos/shell/barra/AgoraToca.qml.antes-leve
@@ -992,6 +996,7 @@ usr/local/share/carinaeos/shell/barra/Relogio.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos/shell/barra/Volume.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos/shell/barra/qmldir.antes-carinae-20261125-215950
 usr/local/share/carinaeos/shell/dock/Dock.qml.antes-apps-recibos
+usr/local/share/carinaeos/shell/dock/Dock.qml.antes-primeiros-passos
 usr/local/share/carinaeos/shell/dock/Efeito.qml.antes-apps-pequenos
 usr/local/share/carinaeos/shell/dock/Faixa.qml.antes-aparencia
 usr/local/share/carinaeos/shell/dock/FundoIcone.qml.antes-carinae-20261128-225400
@@ -1004,11 +1009,13 @@ usr/local/share/carinaeos/shell/shell/AreaNova.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos/shell/shell/Avisos.qml.antes-revisao
 usr/local/share/carinaeos/shell/shell/Barra.qml.antes-carinae-20261125-215950
 usr/local/share/carinaeos/shell/shell/BarraLotus.qml.antes-barra-areas-monitor
+usr/local/share/carinaeos/shell/shell/BarraLotus.qml.antes-primeiros-passos
 usr/local/share/carinaeos/shell/shell/CursorGrande.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos/shell/shell/Desligar.qml.antes-carinae-20261128-225400
 usr/local/share/carinaeos/shell/shell/Fundo.qml.antes-menufundo
 usr/local/share/carinaeos/shell/shell/JanelaDock.qml.antes-supernova-fim
 usr/local/share/carinaeos/shell/shell/Main.qml.antes-carinae-20261128-205509
+usr/local/share/carinaeos/shell/shell/Main.qml.antes-primeiros-passos
 usr/local/share/carinaeos/shell/shell/MenuFundo.qml.antes-menu-fundo
 usr/local/share/carinaeos/shell/shell/Mesa.qml.antes-icone
 usr/local/share/carinaeos/shell/shell/TrocaArea.qml.antes-carinae-20261129-102300

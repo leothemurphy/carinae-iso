@@ -133,6 +133,7 @@ Window {
 
         // o logo: o menu do sistema (o menu estrela de sempre, com o logo novo)
         Pilula {
+            objectName: "pp-menu"      // os primeiros passos (PrimeirosPassos.qml) destacam-no
             width: 52
             height: barra.altura - 6
             radius: 12
@@ -150,6 +151,7 @@ Window {
         // data e hora: o calendário de sempre
         Pilula {
             id: pilData
+            objectName: "pp-data"
             width: textoData.implicitWidth + 24
             height: barra.alturaPilula
             property date agora: new Date()
@@ -171,6 +173,7 @@ Window {
         // áreas de trabalho: 1 2 3… — a que tem nome (Renomear…) mostra o nome em vez do número
         Pilula {
             id: pilAreas
+            objectName: "pp-areas"
             width: filaAreas.width + 10
             height: barra.alturaPilula
             Row {
@@ -210,6 +213,21 @@ Window {
                         }
                     }
                 }
+                // uma área nova (como "Nova área de trabalho" no botão direito); os primeiros passos levam a clicar aqui
+                Rectangle {
+                    objectName: "pp-area-nova"
+                    visible: Sistema.numAreas < Areas.MAX
+                    width: 22; height: 22; radius: 7
+                    color: maNova.containsMouse ? Qt.rgba(0.49, 0.30, 1, 0.16) : "transparent"
+                    Text { anchors.centerIn: parent; text: "+"; color: barra.corTexto; font.pixelSize: 15; font.weight: Font.Medium }
+                    MouseArea {
+                        id: maNova
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Sistema.pedirArea("area " + (Sistema.numAreas + 1))
+                    }
+                }
             }
             WheelHandler {
                 onWheel: (ev) => Sistema.pedirArea(ev.angleDelta.y > 0 ? "area-acima" : "area-abaixo")
@@ -244,6 +262,7 @@ Window {
     }
     Rectangle {
         id: capsula
+        objectName: "pp-monitor"
         anchors.centerIn: parent
         property var antes: null
         property real cpu: 0
@@ -387,6 +406,7 @@ Window {
         // Roda do rato = volume; botão do meio = silenciar. (Antes eram duas pílulas que abriam a mesma coisa.)
         Pilula {
             id: pilRede
+            objectName: "pp-rede"
             property string tipo: ""          // "wifi", "cabo" ou ""
             property real nivel: -1
             property bool mudo: false
@@ -473,6 +493,7 @@ Window {
 
         // desligar
         Pilula {
+            objectName: "pp-desligar"
             width: 38
             height: barra.altura - 6
             radius: 12

@@ -28,6 +28,8 @@ QtObject {
     property var trocaArea: TrocaArea {}
     // as zonas, enquanto se arrasta uma janela com Shift (editor: carinaeos-zonas)
     property var zonas: Zonas {}
+    // os primeiros passos (depois das boas-vindas, uma vez): PrimeirosPassos.qml
+    property var primeirosPassos: PrimeirosPassos { dock: ambiente.dock; barra: ambiente.barra }
 
     // o canto superior esquerdo (Supernova › Canto superior esquerdo)
     property var canto: Connections {
