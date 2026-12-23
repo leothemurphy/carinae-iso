@@ -41,17 +41,17 @@ grep -E  "$ARTE" "$T/nossos" > "$T/arte" || true
 grep -Ev "$ARTE" "$T/nossos" > "$T/sistema" || true
 
 # ---- montar um pacote ---------------------------------------------------------------------------------------
-# pacote NOME ARQ LISTA DESCRIÇÃO [DEPENDE] [VERSÃO]
+# pacote NOME ARQ LISTA DESCRIÇÃO [DEPENDE] [VERSÃO] [DE_ONDE]
 pacote() {
-    local nome=$1 arq=$2 lista=$3 desc=$4 dep=${5:-} V=${6:-$V} r="$T/raiz-$1" n=0
+    local nome=$1 arq=$2 lista=$3 desc=$4 dep=${5:-} V=${6:-$V} DE=${7:-$CH} r="$T/raiz-$1" n=0
     rm -rf "$r"; mkdir -p "$r/DEBIAN"
     if [ -n "$lista" ] && [ -s "$lista" ]; then
         # só o que existe mesmo no chroot (ficheiro ou ligação)
         : > "$T/lista-ok"
         while IFS= read -r p; do
-            if [ -e "$CH/$p" ] || [ -L "$CH/$p" ]; then printf '%s\n' "$p" >> "$T/lista-ok"; else echo "AVISO: falta no chroot: $p"; fi
+            if [ -e "$DE/$p" ] || [ -L "$DE/$p" ]; then printf '%s\n' "$p" >> "$T/lista-ok"; else echo "AVISO: falta em $DE: $p"; fi
         done < "$lista"
-        tar -C "$CH" --no-recursion -T "$T/lista-ok" -cf - | tar -C "$r" --no-same-owner -xf -
+        tar -C "$DE" --no-recursion -T "$T/lista-ok" -cf - | tar -C "$r" --no-same-owner -xf -
         n=$(wc -l < "$T/lista-ok")
     fi
     {
@@ -87,7 +87,7 @@ for p in open(sys.argv[1], encoding="utf-8", errors="surrogateescape").read().sp
     if os.path.islink(p): h.update(("%s L %s\n" % (p, os.readlink(p))).encode("utf-8", "surrogateescape"))
     elif os.path.isfile(p): h.update(("%s F %s\n" % (p, hashlib.sha256(open(p, "rb").read()).hexdigest())).encode("utf-8", "surrogateescape"))
 print(h.hexdigest())' "$T/arte")
-read -r VA SOMA_ANTES < "$D/ferramentas/arte.versao" 2>/dev/null || { VA=""; SOMA_ANTES=""; }
+{ read -r VA SOMA_ANTES < "$D/ferramentas/arte.versao"; } 2>/dev/null || { VA=""; SOMA_ANTES=""; }
 if [ "$SOMA_ARTE" = "$SOMA_ANTES" ] && [ -n "$VA" ]; then
     echo "arte: igual à da versão $VA (não muda)"
 else
@@ -98,8 +98,9 @@ echo "$VA $SOMA_ARTE" > "$SAI/arte.versao"
 pacote carinaeos-arte all "$T/arte" "CarinaeOS: papéis de parede, ícones e temas" "" "$VA"
 # o repositório e as migrações vêm de atualizador/ (são só da ISO e das atualizações, não do PC)
 (cd "$D/atualizador" && find . \( -type f -o -type l \) -printf '%P\n') | LC_ALL=C sort > "$T/repo"
-# (copiam-se do chroot: o construir.sh já pôs o atualizador/ lá dentro)
-pacote carinaeos-repositorio all "$T/repo" "CarinaeOS: o repositório das atualizações e as migrações"
+# (vêm diretamente de atualizador/: durante a construção o repositório não pode estar ligado no chroot — o apt dos
+# hooks falhava com ele ainda vazio; entra no fim, pelo dpkg)
+pacote carinaeos-repositorio all "$T/repo" "CarinaeOS: o repositório das atualizações e as migrações" "" "$V" "$D/atualizador"
 # os ficheiros de /etc do repositório ficam como "conffiles" (se alguém os mudar, o apt pergunta)
 grep '^etc/' "$T/repo" | sed 's#^#/#' > "$T/conf" || true
 if [ -s "$T/conf" ]; then

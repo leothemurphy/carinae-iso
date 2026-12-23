@@ -18,8 +18,8 @@ rm -rf config/includes.chroot config/includes.binary config/bootloaders
 I=config/includes.chroot
 mkdir -p $I
 cp -a sistema/. $I/
-# o repositório das atualizações e as migrações de cada utilizador (só da ISO; vão também no carinaeos-repositorio)
-cp -a atualizador/. $I/
+# (o repositório das atualizações e as migrações — atualizador/ — entram no fim, pelo pacote carinaeos-repositorio:
+#  ligado durante a construção, o apt dos hooks falhava enquanto o repositório não existe)
 cp -a ao-vivo/. $I/
 # as apps próprias de código fechado (Planilha, Dossiê, Avanti): repositórios, chaves e o .deb do Avanti
 # (o hook 0300-apps-proprias instala-as)
