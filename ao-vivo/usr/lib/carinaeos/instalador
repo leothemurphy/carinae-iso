@@ -117,7 +117,11 @@ def v(k, padrao=''):
 c = dict(MODO=v('modo'), DISCO=v('disco'), PART=v('particao'), LINUX_BYTES=v('linux_bytes', '0'),
          NOME=v('nome'), UTIL=v('utilizador'), SENHA=v('senha'), COMP=v('computador'),
          AUTO='1' if d.get('entrar_sem_senha') else '0', IDIOMA=v('idioma', 'pt_PT.UTF-8'),
-         TECLADO=v('teclado', 'pt'), VARIANTE=v('variante'), FUSO=v('fuso', 'Europe/Lisbon'))
+         TECLADO=v('teclado', 'pt'), VARIANTE=v('variante'), FUSO=v('fuso', 'Europe/Lisbon'),
+         FORMATOS=v('formatos') or v('idioma', 'pt_PT.UTF-8'), MODELO=v('modelo', 'pc105'),
+         ROOT='1' if d.get('senha_root') else '0',
+         CASA=str((d.get('home') or {}).get('particao') or '') if isinstance(d.get('home'), dict) else '',
+         CASA_FORMATAR='1' if isinstance(d.get('home'), dict) and d['home'].get('formatar') else '0')
 for k, x in c.items():
     print('%s=%s' % (k, shlex.quote(x)))
 PY
@@ -131,6 +135,26 @@ PY
     [ ${#SENHA} -ge 4 ] || erro "A senha tem de ter pelo menos 4 caracteres."
     [[ $COMP =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] || erro "O nome do computador só pode ter letras, algarismos e - (sem espaços)."
     [ -f "/usr/share/zoneinfo/$FUSO" ] || erro "O fuso horário $FUSO não existe."
+    for l in "$IDIOMA" "$FORMATOS"; do   # uma das línguas que o Debian conhece (em UTF-8)
+        [[ $l =~ ^[A-Za-z_]+\.UTF-8(@[a-z]+)?$ ]] && grep -q "^$l UTF-8$" /usr/share/i18n/SUPPORTED 2>/dev/null \
+            || erro "A língua $l não existe."
+    done
+    for x in "$TECLADO" "$VARIANTE" "$MODELO"; do
+        [[ $x =~ ^[A-Za-z0-9_()+-]*$ ]] || erro "O teclado escolhido veio estragado ($x)."
+    done
+    [ -n "$TECLADO" ] && [ -n "$MODELO" ] || erro "Falta o teclado."
+    if [ -n "$CASA" ]; then   # a pasta pessoal (/home) noutra partição: só no modo «numa partição»
+        [ "$MODO" = particao ] || erro "A pasta pessoal noutra partição só existe no modo «Numa partição que eu escolho»."
+        CASA=/dev/${CASA#/dev/}
+        [ -b "$CASA" ] || erro "A partição $CASA não existe."
+        [ "$CASA" != "/dev/${PART#/dev/}" ] || erro "A pasta pessoal não pode ficar na mesma partição do sistema."
+        eh_esp "${CASA#/dev/}" && erro "A pasta pessoal não pode ficar na partição EFI."
+        [ "$(lsblk -no PKNAME "$CASA" | head -1)" = "$(disco_da_iso)" ] && erro "A pasta pessoal não pode ficar na pen da ISO."
+        if [ "$CASA_FORMATAR" = 0 ]; then
+            case "$(fs_de "$CASA")" in ext4|ext3|btrfs|xfs) ;;
+                *) erro "Para manter o que está em $CASA, ela tem de ser ext4, btrfs ou xfs (é «$(fs_de "$CASA")»). Escolha formatar." ;; esac
+        fi
+    fi
     [ -f "$IMAGEM" ] || erro "Não encontrei a imagem do sistema ($IMAGEM). O instalador corre a partir da pen ou da ISO."
     UEFI=0; [ -d /sys/firmware/efi ] && UEFI=1
     [ "$TESTE" = 1 ] && [ -n "${CARINAEOS_INSTALADOR_UEFI:-}" ] && UEFI=$CARINAEOS_INSTALADOR_UEFI
@@ -221,6 +245,7 @@ PY
             bios=$(lsblk -lno NAME "$D" | tail -n +2 | while read -r q; do [ "$(tipo_part "$q")" = 21686148-6449-6e6f-744e-656564454649 ] && echo "$q"; done | head -1)
             [ -n "$bios" ] || erro "O disco é GPT e o computador arranca em modo BIOS: falta uma partição «BIOS boot» de 1 MB."
         fi
+        if [ -n "$CASA" ]; then umount "$CASA" 2>/dev/null; fi
         wipefs -a -q "$P" || erro "Não consegui limpar a partição (está em uso?)." ;;
     esac
     mkfs.ext4 -q -F -L CarinaeOS "$P" >>"$REG" 2>&1 || erro "Não consegui formatar a partição do sistema."
@@ -242,6 +267,14 @@ PY
         mkdir -p "$T/boot/efi"
         mount "$ESP" "$T/boot/efi" || erro "Não consegui montar a partição EFI."
     fi
+    if [ -n "$CASA" ]; then
+        if [ "$CASA_FORMATAR" = 1 ]; then
+            passo "A formatar a pasta pessoal (${CASA#/dev/})…"
+            wipefs -a -q "$CASA" && mkfs.ext4 -q -F -L Casa "$CASA" >>"$REG" 2>&1 || erro "Não consegui formatar ${CASA#/dev/} para a pasta pessoal."
+        fi
+        mkdir -p "$T/home"
+        mount "$CASA" "$T/home" || erro "Não consegui montar ${CASA#/dev/} para a pasta pessoal."
+    fi
     for m in dev dev/pts proc sys run; do mkdir -p "$T/$m"; mount --bind "/$m" "$T/$m" || erro "Não consegui preparar o sistema novo ($m)."; done
     [ $UEFI = 1 ] && [ -d /sys/firmware/efi/efivars ] && mount --bind /sys/firmware/efi/efivars "$T/sys/firmware/efi/efivars" 2>/dev/null
 
@@ -252,20 +285,29 @@ PY
         echo "# CarinaeOS — os discos (feito pelo instalador)"
         echo "UUID=$(uid "$P")  /  ext4  defaults,noatime  0  1"
         [ -n "$ESP" ] && echo "UUID=$(uid "$ESP")  /boot/efi  vfat  umask=0077  0  2"
+        [ -n "$CASA" ] && echo "UUID=$(uid "$CASA")  /home  $(fs_de "$CASA")  defaults,noatime  0  2"
     } > "$T/etc/fstab"
     echo "$COMP" > "$T/etc/hostname"
     printf '127.0.0.1\tlocalhost\n127.0.1.1\t%s\n::1\t\tlocalhost ip6-localhost ip6-loopback\nff02::1\t\tip6-allnodes\nff02::2\t\tip6-allrouters\n' "$COMP" > "$T/etc/hosts"
     # idioma (e sempre o inglês e o português, para os programas que os procuram)
     [ -f "$T/etc/locale.gen" ] || : > "$T/etc/locale.gen"
-    for l in "$IDIOMA" pt_PT.UTF-8 en_US.UTF-8; do
+    for l in "$IDIOMA" "$FORMATOS" pt_PT.UTF-8 en_US.UTF-8; do
         if grep -q "^# *$l UTF-8" "$T/etc/locale.gen"; then sed -i "s/^# *\($l UTF-8\)/\1/" "$T/etc/locale.gen"
         elif ! grep -q "^$l UTF-8" "$T/etc/locale.gen"; then echo "$l UTF-8" >> "$T/etc/locale.gen"; fi
     done
     emchroot locale-gen || erro "Não consegui preparar o idioma $IDIOMA."
-    printf 'LANG=%s\n' "$IDIOMA" > "$T/etc/default/locale"
+    # a língua e, se forem outros, os formatos (números, datas, moeda, papel, medidas) — como no Calamares
+    {
+        printf 'LANG=%s\n' "$IDIOMA"
+        if [ "$FORMATOS" != "$IDIOMA" ]; then
+            for c in LC_NUMERIC LC_TIME LC_MONETARY LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION; do
+                printf '%s=%s\n' "$c" "$FORMATOS"
+            done
+        fi
+    } > "$T/etc/default/locale"
     # teclado (X11, Wayland e consola leem daqui)
     cat > "$T/etc/default/keyboard" <<EOF
-XKBMODEL="pc105"
+XKBMODEL="$MODELO"
 XKBLAYOUT="$TECLADO"
 XKBVARIANT="$VARIANTE"
 XKBOPTIONS=""
@@ -283,9 +325,18 @@ EOF
         grep -q "^$g:" "$T/etc/group" && grupos="$grupos${grupos:+,}$g"
     done
     emchroot userdel -r carinae 2>/dev/null
+    ja_havia=0; [ -d "$T/home/$UTIL" ] && ja_havia=1     # a pasta pessoal que ficou noutra partição
     emchroot useradd -m -s /bin/bash -c "$NOME" ${grupos:+-G "$grupos"} "$UTIL" || erro "Não consegui criar a conta $UTIL."
+    if [ "$ja_havia" = 1 ]; then
+        passo "A ajustar a pasta pessoal que já existia…"
+        chroot "$T" chown -R "$UTIL:$UTIL" "/home/$UTIL" >>"$REG" 2>&1 || erro "Não consegui dar a pasta /home/$UTIL à conta nova."
+    fi
     printf '%s:%s\n' "$UTIL" "$SENHA" | chroot "$T" chpasswd || erro "Não consegui pôr a senha."
-    emchroot passwd -l root
+    if [ "$ROOT" = 1 ]; then   # «usar a mesma senha para o administrador» (como no Calamares)
+        printf 'root:%s\n' "$SENHA" | chroot "$T" chpasswd || erro "Não consegui pôr a senha do administrador."
+    else
+        emchroot passwd -l root
+    fi
     # entrar sem senha (no ecrã de entrada do CarinaeOS)
     mkdir -p "$T/etc/sddm.conf.d"
     rm -f "$T/etc/sddm.conf.d/zz-carinaeos-ao-vivo.conf"

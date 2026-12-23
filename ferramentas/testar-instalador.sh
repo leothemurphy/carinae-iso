@@ -200,11 +200,18 @@ ver_windows() {   # o Windows depois de instalar o CarinaeOS ao lado
                                    || falha "o arranque do Windows desapareceu"; umount $T/e; }
 }
 
-P_UEFI='{"modo":"disco","disco":"vda","nome":"Ana Teste","utilizador":"ana","senha":"teste1","computador":"ana-carinaeos","entrar_sem_senha":true,"idioma":"pt_PT.UTF-8","teclado":"pt","variante":"","fuso":"Europe/Lisbon"}'
+P_UEFI='{"modo":"disco","disco":"vda","nome":"Ana Teste","utilizador":"ana","senha":"teste1","senha_root":true,"computador":"ana-carinaeos","entrar_sem_senha":true,"idioma":"pt_PT.UTF-8","formatos":"en_GB.UTF-8","teclado":"us","variante":"intl","modelo":"pc104","fuso":"Europe/Lisbon"}'
 P_LADO='{"modo":"lado","disco":"vda","particao":"vda3","linux_bytes":21474836480,"nome":"Bruno Teste","utilizador":"bruno","senha":"teste2","computador":"bruno-pc","entrar_sem_senha":true,"idioma":"pt_BR.UTF-8","teclado":"br","variante":"","fuso":"America/Sao_Paulo"}'
 P_BIOS='{"modo":"disco","disco":"vda","nome":"Carla Teste","utilizador":"carla","senha":"teste3","computador":"carla-carinaeos","entrar_sem_senha":true,"idioma":"pt_PT.UTF-8","teclado":"pt","variante":"","fuso":"Europe/Lisbon"}'
 
-cenario uefi-disco-inteiro 1 "$P_UEFI"
+ver_opcoes() {   # a língua com outros formatos, o modelo do teclado e a senha do administrador (pedido P_UEFI)
+    grep -q '^LANG=pt_PT.UTF-8' $M/etc/default/locale && grep -q '^LC_TIME=en_GB.UTF-8' $M/etc/default/locale \
+        && ok "língua pt_PT com formatos en_GB" || falha "a língua/formatos: $(tr '\n' ' ' < $M/etc/default/locale)"
+    grep -q 'XKBMODEL="pc104"' $M/etc/default/keyboard && grep -q 'XKBLAYOUT="us"' $M/etc/default/keyboard && grep -q 'XKBVARIANT="intl"' $M/etc/default/keyboard \
+        && ok "teclado us/intl, modelo pc104" || falha "o teclado: $(grep XKB $M/etc/default/keyboard | tr '\n' ' ')"
+    grep -q '^root:\$' $M/etc/shadow && ok "o administrador (root) tem a senha" || falha "o root não ficou com senha"
+}
+cenario uefi-disco-inteiro 1 "$P_UEFI" ver_opcoes
 echo "== a preparar um Windows falso"
 windows_falso
 cenario uefi-ao-lado-do-windows 1 "$P_LADO" ver_windows

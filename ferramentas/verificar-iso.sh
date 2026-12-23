@@ -124,7 +124,7 @@ grep -q '/usr/local/share/carinaeos/configuracoes' "$R/usr/share/carinaeos/boasv
 grep -q 'Icon=carinaeos-juntar' "$R/usr/local/share/applications/carinaeos-juntar.desktop" && echo "  ícones novos: sim" || { echo "  ERRO: ícones"; erros=1; }
 
 echo "== 6) o instalador do CarinaeOS (sem o Calamares) e o GRUB sem internet"
-[ -x "$R/usr/lib/carinaeos/instalador" ] && [ -f "$R/usr/local/share/carinaeos/instalador/Main.qml" ] && [ -x "$R/usr/local/bin/carinaeos-instalador" ] \
+[ -x "$R/usr/lib/carinaeos/instalador" ] && [ -f "$R/usr/local/share/carinaeos/instalador/Main.qml" ] && [ -f "$R/usr/local/share/carinaeos/instalador/traducoes.js" ] && [ -f "$R/usr/local/share/carinaeos/instalador/mapa.svg" ] && [ -x "$R/usr/local/bin/carinaeos-instalador" ] \
   && echo "  instalador: sim" || { echo "  ERRO: falta o instalador"; erros=1; }
 grep -q 'carinaeos-instalador' "$R/usr/local/share/carinaeos/shell/shell/Fundo.qml" && grep -q 'carinaeos-instalador' "$R/usr/local/share/carinaeos-wl/shell/shell/Fundo.qml" \
   && echo "  o atalho «Instalar o CarinaeOS» abre-o (X11 e Wayland)" || { echo "  ERRO: o atalho não abre o instalador"; erros=1; }
