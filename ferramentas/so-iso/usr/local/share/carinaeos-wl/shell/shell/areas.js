@@ -33,7 +33,7 @@ function nome(sis, n) {
 
 function guardadas(sis) {
     var n = _ficheiro(sis).numAreas;
-    return typeof n === "number" && n >= 1 ? Math.min(MAX, Math.floor(n)) : 4;   // sem nada guardado: 4, como no PC
+    return typeof n === "number" && n >= 1 ? Math.min(MAX, Math.floor(n)) : 3;   // sem nada guardado: 3 (os primeiros passos levam a criar a 4.ª)
 }
 
 // lê o ficheiro agora (não o que a Aurora leu há pouco), muda e grava de uma vez
