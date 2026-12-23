@@ -1,0 +1,5 @@
+- Atualizações do CarinaeOS: a partir de agora as versões novas chegam pelo app Atualizações, sem reinstalar. Cada uma tem um número e a lista do que vem nela; antes de atualizar é criado um ponto de restauro.
+- Dock: o menu do botão direito dos ícones já não desaparece sozinho (com a Dock em «esconder e aparecer com o rato»).
+- Ctrl+Alt+Del e Ctrl+Shift+Esc, como no Windows: abrem o «Forçar o encerramento» (fechar um aplicativo travado; bloquear, sair, desligar, Monitor). Também na sessão Wayland.
+- Ecrã de entrada: o campo de entrada novo, com a foto redonda, um cartão de vidro e a senha numa pílula com o botão de entrar.
+- Algumas mudanças (o Ctrl+Alt+Del na sessão Wayland) só ficam ativas depois de terminar a sessão e voltar a entrar.

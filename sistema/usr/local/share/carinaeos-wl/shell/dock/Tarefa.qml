@@ -95,6 +95,8 @@ Item {
     // pré-visualização das janelas abertas (como no Windows); as apps só fixadas mostram só o nome
     Previa {
         id: previa
+        // a prévia aberta também segura a Dock escondida (o rato pode estar nas miniaturas)
+        onAbertaChanged: tarefa.dock.previasAbertas = Math.max(0, tarefa.dock.previasAbertas + (aberta ? 1 : -1))
         alvo: icone
         dock: tarefa.dock
         tarefa: tarefa
@@ -178,6 +180,11 @@ Item {
         onTriggered: tarefa.publicarGeometria()
     }
     Component.onCompleted: geoTimer.start()
+    // o ícone some (app fechada) com o menu ou a prévia abertos: não deixar a Dock presa à vista
+    Component.onDestruction: {
+        if (previa.aberta) dock.previasAbertas = Math.max(0, dock.previasAbertas - 1);
+        if (menu.status !== 0) dock.menuAberto = false;
+    }
 
     Item {
         anchors.left: parent.left
@@ -262,6 +269,7 @@ Item {
     PlasmaExtras.Menu {
         id: menu
         placement: PlasmaExtras.Menu.TopPosedLeftAlignedPopup
+        onStatusChanged: tarefa.dock.menuAberto = status !== 0     // 0 = fechado
 
         PlasmaExtras.MenuItem {
             // Terminal Carinae: as cores e a fonte mudam-se aqui

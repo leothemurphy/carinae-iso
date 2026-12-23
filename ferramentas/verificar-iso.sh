@@ -75,7 +75,7 @@ else echo "  todos os $(wc -l < "$A/config/pc/pacotes-pc.txt") pacotes do PC: in
 # a mais: só o que a sessão ao vivo e o instalador precisam. Um pacote a mais que traga um programa
 # (usr/share/applications) ou um arranque automático (etc/xdg/autostart) é erro, tal como qualquer KDE/GNOME.
 comm -13 "$A/config/pc/instalados-no-pc.txt" "$T/instalados" > "$T/a-mais"
-PERMITIDOS='^(live-|user-setup|squashfs-tools$|sudo$|grub|shim|efibootmgr|os-prober|mokutil|linux-image|firmware-|avanti$|carinae-planilha$|carinae-dossie$)'
+PERMITIDOS='^(live-|user-setup|squashfs-tools$|sudo$|grub|shim|efibootmgr|os-prober|mokutil|linux-image|firmware-|avanti$|carinae-planilha$|carinae-dossie$|carinaeos$|carinaeos-(sistema|arte|repositorio)$)'
 DESKTOPS='^(plasma|kde-|kwin|kwallet|kinfocenter|kmenuedit|systemsettings|discover|spectacle|kde-spectacle|gnome-shell|gnome-session|gnome-control|nautilus|evolution$|xterm$|konsole|dolphin)'
 mais_apps=""
 while read -r p; do
@@ -94,6 +94,19 @@ for p in carinae-planilha carinae-dossie avanti; do
 done
 codigo=$(find "$R/usr/lib/avanti" "$R/usr/local/share/avanti" -name '*.py' ! -name 'arrancar.py' 2>/dev/null | head -3)
 if [ -n "$codigo" ]; then echo "  ERRO: há código do Avanti na ISO: $codigo"; erros=1; else echo "  sem código do Avanti (só o compilado)"; fi
+
+echo "== 2d) as atualizações do CarinaeOS (os pacotes desta versão e o repositório assinado)"
+V=$(head -1 "$A/VERSAO" | tr -d ' \n')
+for p in carinaeos carinaeos-sistema carinaeos-arte carinaeos-repositorio; do
+  v=$(awk -v p="$p" '$1=="Package:"{n=$2} $1=="Version:" && n==p {print $2; exit}' "$R/var/lib/dpkg/status")
+  if [ -z "$v" ]; then echo "  FALTA: $p"; erros=1; else echo "  $p $v"; fi
+done
+v=$(awk '$1=="Package:"{n=$2} $1=="Version:" && n=="carinaeos" {print $2; exit}' "$R/var/lib/dpkg/status")
+[ "$v" = "$V" ] || { echo "  ERRO: o pacote carinaeos é a $v, a ISO é a $V"; erros=1; }
+grep -q 'releases/download/atualizacoes' "$R/etc/apt/sources.list.d/carinaeos.list" 2>/dev/null \
+  && echo "  repositório das atualizações: ligado" || { echo "  ERRO: falta o repositório das atualizações"; erros=1; }
+fpr=$(gpg --show-keys --with-colons "$R/usr/share/keyrings/carinaeos-atualizacoes.gpg" 2>/dev/null | awk -F: '/^fpr/{print $10; exit}')
+[ "$fpr" = 63147861685513FBE56E947603C164B73D57BC45 ] && echo "  chave das atualizações: a certa" || { echo "  ERRO: a chave das atualizações não é a certa ($fpr)"; erros=1; }
 
 echo "== 3) nada da estrela antiga"
 achou=$(find "$R/usr" "$R/etc" -type f \( -name '*.svg' -o -name '*.png' \) -exec md5sum {} + 2>/dev/null | awk '{print $1}' | sort -u | comm -12 - <(awk '{print $1}' "$A/ferramentas/estrela-antiga.md5" | sort -u))

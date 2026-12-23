@@ -1,0 +1,53 @@
+# CarinaeOS - publica o índice assinado do repositório das atualizações (atualizacoes/repo/) e o «ligar-atualizacoes.sh»
+# na release "atualizacoes". O índice é assinado fora do GitHub (ferramentas/indice-atualizacoes.sh, com a chave que
+# só existe no PC do Leo); aqui só se publica. Os .deb são publicados pelo workflow ISO.
+name: Atualizações
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['atualizacoes/**', '.github/workflows/atualizacoes.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atualizacoes
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Há índice para publicar?
+        id: ha
+        run: |
+          if [ -f atualizacoes/repo/InRelease ]; then echo "sim=1" >> "$GITHUB_OUTPUT"; else echo "ainda não há índice assinado: nada a publicar"; fi
+
+      - name: Conferir a assinatura e que cada pacote do índice já está publicado
+        if: steps.ha.outputs.sim == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          gpgv --keyring atualizador/usr/share/keyrings/carinaeos-atualizacoes.gpg atualizacoes/repo/InRelease
+          ja=$(gh release view atualizacoes --json assets --jq '.assets[] | "\(.name) \(.size)"')
+          awk '/^Filename:/{f=$2; sub(/^\.\//, "", f)} /^Size:/{print f, $2}' atualizacoes/repo/Packages | while read -r f t; do
+            echo "$ja" | grep -qxF "$f $t" || { echo "ERRO: $f ($t bytes) não está na release atualizacoes"; exit 1; }
+            echo "ok: $f"
+          done
+
+      - name: Publicar o índice
+        if: steps.ha.outputs.sim == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp atualizador/usr/share/keyrings/carinaeos-atualizacoes.gpg carinaeos-atualizacoes.gpg
+          gh release upload atualizacoes --clobber atualizacoes/repo/Packages atualizacoes/repo/Packages.gz \
+            atualizacoes/repo/Release atualizacoes/repo/Release.gpg atualizacoes/ligar-atualizacoes.sh carinaeos-atualizacoes.gpg
+          # o InRelease por último: é ele que diz ao apt que há um índice novo
+          gh release upload atualizacoes --clobber atualizacoes/repo/InRelease
+          gh release view atualizacoes --json assets --jq '.assets[].name'

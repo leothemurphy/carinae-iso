@@ -18,6 +18,8 @@ rm -rf config/includes.chroot config/includes.binary config/bootloaders
 I=config/includes.chroot
 mkdir -p $I
 cp -a sistema/. $I/
+# o repositório das atualizações e as migrações de cada utilizador (só da ISO; vão também no carinaeos-repositorio)
+cp -a atualizador/. $I/
 cp -a ao-vivo/. $I/
 # as apps próprias de código fechado (Planilha, Dossiê, Avanti): repositórios, chaves e o .deb do Avanti
 # (o hook 0300-apps-proprias instala-as)
@@ -61,5 +63,16 @@ rm -rf config/packages.binary
 
 # ---- construir ----------------------------------------------------------------------------------
 lb config
-lb build 2>&1 | tee construir.log
-ls -lh *.iso
+# (23/12) por etapas: entre o «chroot» (o sistema montado) e o «binary» (a imagem) fazem-se os pacotes .deb do
+# CarinaeOS para as atualizações (ferramentas/pacotes-deb.sh → debs/), e a ISO fica a saber que versão tem
+rm -rf debs
+set -o pipefail
+{
+    lb bootstrap
+    lb chroot
+    "$D/ferramentas/pacotes-deb.sh" chroot debs
+    if lb installer --help >/dev/null 2>&1; then lb installer; fi
+    lb binary
+} 2>&1 | tee construir.log
+set +o pipefail
+ls -lh *.iso debs/

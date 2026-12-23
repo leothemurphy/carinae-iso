@@ -7,6 +7,7 @@
 # Encerrar = pedir com SIGTERM ao processo e aos filhos; quem não sair em 3 s leva SIGKILL.
 # Apps Flatpak anunciam o número de processo de dentro da caixa de areia: fecham-se com "flatpak kill".
 # Se nada disso servir, corta-se a ligação da janela ao servidor gráfico (xkill).
+# 23/12: na sessão Wayland a lista vem da Gravidade-wl ("janelas" no socket dela), porque lá não há xprop.
 import configparser
 import glob
 import json
@@ -30,7 +31,8 @@ EU = os.getuid()
 # (/proc/N/comm só tem 15 caracteres: 'carinae-vigia-bandeja' aparece como 'carinae-vigia-b')
 IGNORAR = {'plasmashell', 'kwin_x11', 'kwin_wayland', 'xembedsniproxy', 'krunner', 'carinaeos-encerrar',
            'aurora', 'carinae-shell', 'gravidade', 'carinae-wm', 'picom', 'carinae-senha', 'carinae-bloquei',
-           'carinae-energia', 'carinae-vigia-b', 'startcarinae'}
+           'carinae-energia', 'carinae-vigia-b', 'startcarinae', 'aurora-wl', 'gravidade-wl', 'carinae-energia',
+           'carinae-bloquei', 'carinaeos-wl-se'}
 
 
 def _cmd(args, timeout=5):
@@ -89,7 +91,47 @@ def _flatpaks():
     return r
 
 
+def _socket_gravidade():
+    """o socket dos comandos da Gravidade-wl desta sessão ('' fora da sessão Wayland)."""
+    run, wd = os.environ.get('XDG_RUNTIME_DIR', ''), os.environ.get('WAYLAND_DISPLAY', '')
+    p = os.path.join(run, 'gravidade-wl-%s.sock' % wd) if run and wd else ''
+    return p if p and os.path.exists(p) else ''
+
+
+def _janelas_wayland(sock):
+    """[(id, pid, app_id, título)] pela Gravidade-wl; None se ela não souber responder (versão antiga)."""
+    import socket
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(3)
+        s.connect(sock)
+        s.sendall(b'janelas\n')
+        dados = b''
+        while True:
+            b = s.recv(65536)
+            if not b:
+                break
+            dados += b
+        s.close()
+    except OSError:
+        return None
+    linhas = dados.decode('utf-8', 'replace').split('\n')
+    if not linhas or linhas[0].strip() != 'ok':
+        return None
+    r = []
+    for l in linhas[1:]:
+        p = l.split('\t')
+        if len(p) >= 4 and p[1].isdigit():
+            r.append((p[0], int(p[1]), p[2], '\t'.join(p[3:])))
+    return r
+
+
 def janelas():
+    sock = _socket_gravidade()
+    if sock:
+        lista = _janelas_wayland(sock)
+        if lista is not None:
+            return _apps_wayland(lista)
     saida = _cmd(['xprop', '-root', '_NET_CLIENT_LIST'])
     ids = re.findall(r'0x[0-9a-f]+', saida)
     des = _desktops()
@@ -124,6 +166,30 @@ def janelas():
         a['janelas'].append(w)
         if tit and not a['titulo']:
             a['titulo'] = tit.group(1)
+    return sorted(apps.values(), key=lambda a: a['nome'].lower())
+
+
+def _apps_wayland(lista):
+    des = _desktops()
+    fps = _flatpaks()
+    apps = {}
+    for ident, pid, app_id, titulo in lista:
+        d = des.get(app_id.lower()) or des.get(app_id.lower().rsplit('.', 1)[-1])
+        fp = next((a for a in fps if a.lower() in (app_id.lower(), (d[2] if d else '').lower())), '')
+        if fp:
+            chave = 'flatpak:' + fp
+        elif pid and _proc_uid(pid) == EU:
+            if _comm(pid) in IGNORAR or pid == os.getpid():
+                continue
+            chave = 'pid:%d' % pid
+        else:
+            continue        # de outro utilizador (ou sem processo): não se mexe
+        a = apps.setdefault(chave, dict(chave=chave, nome=d[0] if d else (app_id or titulo or '?'),
+                                        icone=d[1] if d else (app_id.lower() or 'application-x-executable'),
+                                        app=d[2] if d else app_id, pid=pid, flatpak=fp, janelas=[], titulo=''))
+        a['janelas'].append('wl:' + ident)
+        if titulo and not a['titulo']:
+            a['titulo'] = titulo
     return sorted(apps.values(), key=lambda a: a['nome'].lower())
 
 
@@ -174,9 +240,10 @@ def encerrar(a):
         return True
     if a.get('pid') and _proc_uid(a['pid']) == EU and _comm(a['pid']) not in IGNORAR:
         return _matar_arvore(a['pid'])
-    for w in a.get('janelas', []):
+    x11 = [w for w in a.get('janelas', []) if not str(w).startswith('wl:')]
+    for w in x11:
         subprocess.run(['xkill', '-id', w], capture_output=True, timeout=5)
-    return bool(a.get('janelas'))
+    return bool(x11)
 
 
 def da_dock(pid, app):
@@ -238,7 +305,13 @@ if __name__ == '__main__':
 
         @Slot(str)
         def acao(self, qual):
-            if CARINAE:
+            if CARINAE and _socket_gravidade():
+                # a sessão Wayland (Gravidade-wl): o par Wayland do carinae-sessao
+                cmd = {'bloquear': ['carinaeos-wl-sessao', 'bloquear'],
+                       'sair': ['carinaeos-wl-sessao', 'sair'],
+                       'desligar': ['carinaeos-wl-sessao', 'desligar'],
+                       'monitor': ['carinaeos-monitor']}.get(qual)
+            elif CARINAE:
                 # sem o Plasma: o diálogo de sair/desligar é o da Aurora (carinae-sessao), o monitor é o nosso
                 cmd = {'bloquear': ['carinae-sessao', 'bloquear'],
                        'sair': ['carinae-sessao', 'sair'],

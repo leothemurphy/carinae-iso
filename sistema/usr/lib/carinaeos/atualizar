@@ -99,8 +99,14 @@ ponto)
     ponto "${2:-Ponto criado à mão}" && echo "@feito"
     ;;
 sistema)
+    # (23/12) o CarinaeOS: a versão antes e, numa ISO 1.7 ou mais antiga, o pacote "carinaeos" ainda por instalar
+    # (a primeira vez que o CarinaeOS chega pelo apt)
+    antes=""
+    dpkg-query -W -f '${Status}' carinaeos 2>/dev/null | grep -q 'ok installed' && antes=$(dpkg-query -W -f '${Version}' carinaeos)
+    novo_carinaeos=""
+    if [ -z "$antes" ] && apt-cache policy carinaeos 2>/dev/null | grep -Eq '(Candidate|Candidato): [0-9]'; then novo_carinaeos=sim; fi
     # só aplicativos Flatpak? Não mexem no sistema (e o ponto de restauro nem os guarda): não é preciso ponto
-    if [ -n "$(apt list --upgradable 2>/dev/null | grep '/')" ]; then
+    if [ -n "$(apt list --upgradable 2>/dev/null | grep '/')" ] || [ -n "$novo_carinaeos" ]; then
         ponto "Antes da atualização de $(date '+%d/%m/%Y %H:%M')" || exit 1
     else
         echo "Só há aplicativos Flatpak para atualizar: não é preciso ponto de restauro."
@@ -113,6 +119,21 @@ sistema)
         | grep --line-buffered -E '^(Setting up|Configurando|Unpacking|Desempacotando) ' \
         | sed -u -E 's/^(Setting up|Configurando) (.*)$/✓ \2\n@passo A instalar \2/; s/^(Unpacking|Desempacotando) /… /'
     [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "@erro A atualização do sistema falhou. Pode voltar ao ponto de restauro."; exit 1; }
+    # o CarinaeOS pela primeira vez pelo apt (traz os pacotes do sistema, da arte e do repositório)
+    if ! dpkg-query -W -f '${Status}' carinaeos 2>/dev/null | grep -q 'ok installed' \
+       && apt-cache policy carinaeos 2>/dev/null | grep -Eq '(Candidate|Candidato): [0-9]'; then
+        passo "A instalar o CarinaeOS $(apt-cache policy carinaeos | awk '/Candidat/{print $2; exit}')…"
+        apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install carinaeos 2>&1 \
+            | grep --line-buffered -E '^(Setting up|Configurando|Unpacking|Desempacotando) ' \
+            | sed -u -E 's/^(Setting up|Configurando) (.*)$/✓ \2\n@passo A instalar \2/; s/^(Unpacking|Desempacotando) /… /'
+        [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "@erro A instalação do CarinaeOS falhou. Pode voltar ao ponto de restauro."; exit 1; }
+    fi
+    depois=""
+    dpkg-query -W -f '${Status}' carinaeos 2>/dev/null | grep -q 'ok installed' && depois=$(dpkg-query -W -f '${Version}' carinaeos)
+    if [ -n "$depois" ] && [ "$depois" != "$antes" ]; then
+        echo "$depois" > /usr/share/carinaeos/versao 2>/dev/null
+        echo "@carinaeos $depois"
+    fi
     if command -v flatpak >/dev/null; then
         mostrar() { while IFS= read -r l; do l=${l%$'\r'}; [ -n "${l// }" ] || continue; echo "$l"; echo "@passo $1: ${l:0:90}"; done; }
         passo "Atualizando os aplicativos Flatpak do sistema…"

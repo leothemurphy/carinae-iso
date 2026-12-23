@@ -1,0 +1,20 @@
+#!/bin/bash
+# CarinaeOS — as migrações de cada utilizador: algumas atualizações precisam de acertar ficheiros da pasta pessoal
+# (ex.: um atalho novo no atalhos.conf de quem já o tinha). Cada uma corre uma vez por pessoa, como ela própria,
+# ao entrar na sessão (e logo a seguir a atualizar, pelo app Atualizações).
+#   /usr/lib/carinaeos/migracoes/NNNN-nome.sh    (sem argumentos; sai 0 = feita)
+# Registo das feitas: ~/.local/state/carinaeos/migracoes
+[ "$(id -u)" -eq 0 ] && exit 0                 # só para pessoas, nunca como root
+grep -qw boot=live /proc/cmdline 2>/dev/null && exit 0
+F="${XDG_STATE_HOME:-$HOME/.local/state}/carinaeos/migracoes"
+REG="${XDG_CACHE_HOME:-$HOME/.cache}/carinaeos-migracoes.log"
+mkdir -p "$(dirname "$F")" "$(dirname "$REG")"; touch "$F"
+for m in /usr/lib/carinaeos/migracoes/[0-9][0-9][0-9][0-9]-*.sh; do
+    [ -f "$m" ] || continue
+    n=$(basename "$m" .sh)
+    grep -qxF "$n" "$F" && continue
+    if bash "$m" >> "$REG" 2>&1; then
+        echo "$n" >> "$F"
+    fi
+done
+exit 0

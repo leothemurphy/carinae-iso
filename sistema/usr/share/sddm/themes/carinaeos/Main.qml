@@ -138,167 +138,222 @@ Rectangle {
         }
     }
 
-    // ---- baixo: usuarios, senha ---------------------------------
+    // ---- baixo: o utilizador e a senha ----------------------------------------
+    // 23/12: o campo de entrada num cartão de vidro (como pediu o Leo): a foto redonda com um aro verde-água
+    // meio por cima do cartão, o nome por baixo e a senha numa pílula escura com o botão redondo de entrar.
+    // O resto do ecrã (lótus, data, horas, sessão, teclado, energia) fica como estava.
+    readonly property color acento: "#2ec9bd"
+    property var nomesReais: []
+    property var fotos: []
+    // os dados de cada utilizador (nome de login, nome a mostrar, foto), sem desenhar nada
+    Repeater {
+        model: userModel
+        delegate: Item {
+            Component.onCompleted: {
+                var a = raiz.nomes.slice(); a[index] = model.name; raiz.nomes = a
+                var b = raiz.nomesReais.slice(); b[index] = model.realName ? model.realName : model.name; raiz.nomesReais = b
+                var c = raiz.fotos.slice(); c[index] = model.icon ? String(model.icon) : ""; raiz.fotos = c
+            }
+        }
+    }
+
+    // a foto redonda (com a máscara); serve para o utilizador escolhido e para os outros
+    component Foto: Item {
+        id: f
+        property string fonte: ""
+        property real aro: 0
+        property color corAro: raiz.acento
+        Image {
+            id: img
+            anchors.fill: parent
+            anchors.margins: f.aro
+            source: f.fonte
+            fillMode: Image.PreserveAspectCrop
+            sourceSize.width: 256; sourceSize.height: 256
+            visible: false
+            layer.enabled: true
+        }
+        Rectangle {
+            id: mascaraFoto
+            anchors.fill: img
+            radius: width / 2
+            visible: false
+            layer.enabled: true
+        }
+        Rectangle {      // o fundo e o aro
+            anchors.fill: parent
+            radius: width / 2
+            color: "#33101a1d"
+            border.color: f.corAro
+            border.width: f.aro
+        }
+        MultiEffect {
+            anchors.fill: img
+            source: img
+            maskEnabled: true
+            maskSource: mascaraFoto
+            visible: img.status === Image.Ready
+        }
+        Image {
+            anchors.fill: img
+            source: "icones/utilizador.svg"
+            sourceSize.width: 256; sourceSize.height: 256
+            visible: img.status !== Image.Ready
+        }
+    }
+
     Column {
         id: blocoEntrada
         visible: raiz.principal
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: barraEnergia.top
-        anchors.bottomMargin: 64 * raiz.s
-        spacing: 14 * raiz.s
+        anchors.bottomMargin: 56 * raiz.s
+        spacing: 12 * raiz.s
 
-        Row {
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 34 * raiz.s
-
-            Repeater {
-                model: userModel
-                delegate: Column {
-                    id: pessoa
-                    readonly property bool escolhido: index === raiz.indiceUtilizador
-                    readonly property real d: (escolhido ? 76 : 54) * raiz.s
-                    spacing: 8 * raiz.s
-                    opacity: escolhido ? 1 : 0.72
-                    Behavior on opacity { NumberAnimation { duration: 180 } }
-                    Component.onCompleted: { var a = raiz.nomes.slice(); a[index] = model.name; raiz.nomes = a }
-
-                    Item {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: pessoa.d; height: pessoa.d
-                        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                        Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-                        Image {
-                            id: foto
-                            anchors.fill: parent
-                            source: model.icon ? model.icon : ""
-                            fillMode: Image.PreserveAspectCrop
-                            sourceSize.width: 256; sourceSize.height: 256
-                            visible: false
-                            layer.enabled: true
-                        }
-                        Rectangle {
-                            id: mascara
-                            anchors.fill: parent
-                            radius: width / 2
-                            visible: false
-                            layer.enabled: true
-                        }
-                        MultiEffect {
-                            anchors.fill: parent
-                            source: foto
-                            maskEnabled: true
-                            maskSource: mascara
-                            visible: foto.status === Image.Ready
-                        }
-                        Image {
-                            anchors.fill: parent
-                            source: "icones/utilizador.svg"
-                            sourceSize.width: 256; sourceSize.height: 256
-                            visible: foto.status !== Image.Ready
-                        }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: width / 2
-                            color: "transparent"
-                            border.color: "#40ffffff"
-                            border.width: Math.max(1, raiz.s)
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: { raiz.indiceUtilizador = index; senha.text = ""; aviso.text = ""; senha.forceActiveFocus() }
-                        }
-                    }
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: model.realName ? model.realName : model.name
-                        color: "white"
-                        font.family: raiz.letra
-                        font.pixelSize: (pessoa.escolhido ? 17 : 14) * raiz.s
-                        font.weight: Font.DemiBold
-                        style: Text.Raised; styleColor: "#30000000"
-                    }
-                }
-            }
-        }
-
-        // campo da senha (pilula translucida, seta a direita)
         Item {
-            id: caixaSenha
+            id: cartaoTodo
+            readonly property real d: 82 * raiz.s       // a foto
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 226 * raiz.s
-            height: 32 * raiz.s
+            width: 292 * raiz.s
+            height: d / 2 + cartao.height
 
+            // vidro fosco: o fundo por trás do cartão, desfocado (se o desfoque falhar, fica só o cartão translúcido)
+            ShaderEffectSource {
+                id: vidroFonte
+                visible: false
+                sourceItem: fundo
+                sourceRect: Qt.rect(blocoEntrada.x + cartaoTodo.x, blocoEntrada.y + cartaoTodo.y + cartao.y, cartao.width, cartao.height)
+                width: cartao.width; height: cartao.height
+            }
             Rectangle {
-                anchors.fill: parent
-                radius: height / 2
-                color: senha.activeFocus ? "#4dffffff" : "#38ffffff"
+                id: mascaraVidro
+                width: cartao.width; height: cartao.height
+                radius: cartao.radius
+                visible: false
+                layer.enabled: true
+            }
+            MultiEffect {
+                x: cartao.x; y: cartao.y
+                width: cartao.width; height: cartao.height
+                source: vidroFonte
+                autoPaddingEnabled: false
+                blurEnabled: true
+                blur: 1.0
+                blurMax: 48
+                saturation: 0.2
+                maskEnabled: true
+                maskSource: mascaraVidro
+            }
+            // o cartão de vidro
+            Rectangle {
+                id: cartao
+                y: cartaoTodo.d / 2
+                width: parent.width
+                height: cartaoTodo.d / 2 + 8 * raiz.s + nome.height + 12 * raiz.s + caixaSenha.height + 16 * raiz.s
+                radius: 12 * raiz.s
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#4d8a9aa0" }
+                    GradientStop { position: 1.0; color: "#3346565c" }
+                }
                 border.color: "#38ffffff"
                 border.width: Math.max(1, raiz.s * 0.8)
-                Behavior on color { ColorAnimation { duration: 150 } }
             }
-            TextField {
-                id: senha
-                anchors.fill: parent
-                anchors.leftMargin: 15 * raiz.s
-                anchors.rightMargin: 34 * raiz.s
-                echoMode: TextInput.Password
-                passwordCharacter: "●"
-                color: "white"
-                font.family: raiz.letra
-                font.pixelSize: 13.5 * raiz.s
-                font.letterSpacing: echoMode === TextInput.Password && text.length > 0 ? 2 * raiz.s : 0
-                horizontalAlignment: TextInput.AlignLeft
-                verticalAlignment: TextInput.AlignVCenter
-                leftPadding: 0
-                background: Item {}
-                selectByMouse: true
-                enabled: !raiz.aEntrar
-                focus: true
-                onAccepted: raiz.entrar()
-                Keys.onEscapePressed: { text = ""; aviso.text = "" }
-                Component.onCompleted: forceActiveFocus()
+            Foto {
+                id: fotoEscolhida
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 0
+                width: cartaoTodo.d; height: width
+                fonte: raiz.fotos[raiz.indiceUtilizador] || ""
+                aro: Math.max(2, 2.5 * raiz.s)
             }
             Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 15 * raiz.s
-                anchors.verticalCenter: parent.verticalCenter
-                visible: senha.text.length === 0
-                text: "Digite a senha"
-                color: "#c8ffffff"
+                id: nome
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: cartaoTodo.d + 8 * raiz.s
+                text: raiz.nomesReais[raiz.indiceUtilizador] || raiz.nomes[raiz.indiceUtilizador] || ""
+                color: "white"
                 font.family: raiz.letra
-                font.pixelSize: 13.5 * raiz.s
+                font.pixelSize: 15 * raiz.s
+                font.weight: Font.Medium
+                style: Text.Raised; styleColor: "#30000000"
             }
-            // seta (aparece quando ha texto)
-            Rectangle {
-                width: 22 * raiz.s; height: width
-                radius: width / 2
-                anchors.right: parent.right
-                anchors.rightMargin: 5 * raiz.s
-                anchors.verticalCenter: parent.verticalCenter
-                color: "#40ffffff"
-                border.color: "#70ffffff"
-                border.width: Math.max(1, raiz.s * 0.8)
-                opacity: senha.text.length > 0 ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 150 } }
-                Image {
-                    anchors.centerIn: parent
-                    source: "icones/seta.svg"
-                    width: parent.width * 0.62; height: width
-                    sourceSize.width: 64; sourceSize.height: 64
+
+            // a senha: uma pílula escura, com o aro verde-água quando se escreve
+            Item {
+                id: caixaSenha
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: nome.y + nome.height + 12 * raiz.s
+                width: parent.width - 28 * raiz.s
+                height: 38 * raiz.s
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: height / 2
+                    color: "#d9142024"
+                    border.color: senha.activeFocus ? raiz.acento : "#4dffffff"
+                    border.width: Math.max(1.5, 2 * raiz.s)
+                    Behavior on border.color { ColorAnimation { duration: 150 } }
                 }
-                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: raiz.entrar() }
-            }
-            // abanar quando a senha esta errada (como no Mac)
-            SequentialAnimation {
-                id: abanar
-                property real a: 14 * raiz.s
-                NumberAnimation { target: caixaSenha; property: "anchors.horizontalCenterOffset"; to: -abanar.a; duration: 50 }
-                NumberAnimation { target: caixaSenha; property: "anchors.horizontalCenterOffset"; to: abanar.a; duration: 70 }
-                NumberAnimation { target: caixaSenha; property: "anchors.horizontalCenterOffset"; to: -abanar.a * 0.7; duration: 70 }
-                NumberAnimation { target: caixaSenha; property: "anchors.horizontalCenterOffset"; to: abanar.a * 0.5; duration: 70 }
-                NumberAnimation { target: caixaSenha; property: "anchors.horizontalCenterOffset"; to: 0; duration: 60 }
+                TextField {
+                    id: senha
+                    anchors.fill: parent
+                    anchors.leftMargin: 15 * raiz.s
+                    anchors.rightMargin: 40 * raiz.s
+                    echoMode: TextInput.Password
+                    passwordCharacter: "●"
+                    color: "white"
+                    font.family: raiz.letra
+                    font.pixelSize: 13.5 * raiz.s
+                    font.letterSpacing: echoMode === TextInput.Password && text.length > 0 ? 2 * raiz.s : 0
+                    horizontalAlignment: TextInput.AlignLeft
+                    verticalAlignment: TextInput.AlignVCenter
+                    leftPadding: 0
+                    background: Item {}
+                    selectByMouse: true
+                    enabled: !raiz.aEntrar
+                    focus: true
+                    onAccepted: raiz.entrar()
+                    Keys.onEscapePressed: { text = ""; aviso.text = "" }
+                    Component.onCompleted: forceActiveFocus()
+                }
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 15 * raiz.s
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: senha.text.length === 0
+                    text: "Senha"
+                    color: "#a8ffffff"
+                    font.family: raiz.letra
+                    font.pixelSize: 13.5 * raiz.s
+                }
+                // o botão de entrar: redondo, verde-água, sempre à vista (mais vivo quando há senha)
+                Rectangle {
+                    width: 28 * raiz.s; height: width
+                    radius: width / 2
+                    anchors.right: parent.right
+                    anchors.rightMargin: 5 * raiz.s
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: botaoEntrar.containsMouse ? Qt.lighter(raiz.acento, 1.12) : raiz.acento
+                    opacity: senha.text.length > 0 ? 1 : 0.75
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                    Image {
+                        anchors.centerIn: parent
+                        source: "icones/seta.svg"
+                        width: parent.width * 0.56; height: width
+                        sourceSize.width: 64; sourceSize.height: 64
+                    }
+                    MouseArea { id: botaoEntrar; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: raiz.entrar() }
+                }
+                // abanar quando a senha esta errada (como no Mac)
+                SequentialAnimation {
+                    id: abanar
+                    property real a: 14 * raiz.s
+                    NumberAnimation { target: cartaoTodo; property: "anchors.horizontalCenterOffset"; to: -abanar.a; duration: 50 }
+                    NumberAnimation { target: cartaoTodo; property: "anchors.horizontalCenterOffset"; to: abanar.a; duration: 70 }
+                    NumberAnimation { target: cartaoTodo; property: "anchors.horizontalCenterOffset"; to: -abanar.a * 0.7; duration: 70 }
+                    NumberAnimation { target: cartaoTodo; property: "anchors.horizontalCenterOffset"; to: abanar.a * 0.5; duration: 70 }
+                    NumberAnimation { target: cartaoTodo; property: "anchors.horizontalCenterOffset"; to: 0; duration: 60 }
+                }
             }
         }
 
@@ -319,6 +374,39 @@ Rectangle {
             color: "#d8ffffff"
             font.family: raiz.letra
             font.pixelSize: 12 * raiz.s
+        }
+        // com mais do que um utilizador: os outros em pequeno, por baixo (clicar escolhe)
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: raiz.nomes.length > 1
+            spacing: 18 * raiz.s
+            Repeater {
+                model: raiz.nomes.length
+                delegate: Column {
+                    required property int index
+                    visible: index !== raiz.indiceUtilizador
+                    spacing: 4 * raiz.s
+                    Foto {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 40 * raiz.s; height: width
+                        fonte: raiz.fotos[index] || ""
+                        aro: Math.max(1, raiz.s)
+                        corAro: "#59ffffff"
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { raiz.indiceUtilizador = index; senha.text = ""; aviso.text = ""; senha.forceActiveFocus() }
+                        }
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: raiz.nomesReais[index] || raiz.nomes[index] || ""
+                        color: "#d8ffffff"
+                        font.family: raiz.letra
+                        font.pixelSize: 11.5 * raiz.s
+                    }
+                }
+            }
         }
     }
 

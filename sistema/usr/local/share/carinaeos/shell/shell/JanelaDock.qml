@@ -45,7 +45,7 @@ Window {
         id: recolher
         interval: 900
         running: janela.modo === "esconder" && !janela.recolhida && !dock.sobre && dock.forca < 0.03
-                 && !dock.lancadorAberto && !segurar.running
+                 && !dock.lancadorAberto && !dock.menuAberto && dock.previasAbertas === 0 && !segurar.running
         onTriggered: janela.recolhida = true
     }
     // depois de um clique na Dock (menu de um ícone, prévia…) fica à vista mais uns segundos

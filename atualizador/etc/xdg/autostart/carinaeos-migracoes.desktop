@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=CarinaeOS — acertos das atualizações
+Comment=Depois de uma atualização, acerta as definições de cada pessoa (uma vez)
+Exec=/usr/lib/carinaeos/migracoes/correr
+OnlyShowIn=CarinaeOS;
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

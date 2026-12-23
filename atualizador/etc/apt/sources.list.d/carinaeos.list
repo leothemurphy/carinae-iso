@@ -1,0 +1,4 @@
+# CarinaeOS — as atualizações do sistema (versões novas do CarinaeOS, sem reinstalar). Assinado com a chave
+# do CarinaeOS (impressão digital 6314 7861 6855 13FB E56E 9476 03C1 64B7 3D57 BC45). O app Atualizações mostra
+# o que vem em cada versão. https://github.com/leothemurphy/carinae-iso/releases/tag/atualizacoes
+deb [signed-by=/usr/share/keyrings/carinaeos-atualizacoes.gpg] https://github.com/leothemurphy/carinae-iso/releases/download/atualizacoes ./

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['VERSAO', 'construir.sh', 'config/**', 'ao-vivo/**', 'apps-proprias/**', 'sistema/**', 'arte/**', 'auto/**', 'ferramentas/verificar-iso.sh', 'ferramentas/testar-arranque.sh', 'ferramentas/testar-instalador.sh', '.github/workflows/iso.yml']
+    paths: ['VERSAO', 'construir.sh', 'config/**', 'ao-vivo/**', 'apps-proprias/**', 'sistema/**', 'arte/**', 'auto/**', 'atualizador/**', 'notas-atualizacao.txt', 'ferramentas/pacotes-deb.sh', 'ferramentas/arte.versao', 'ferramentas/verificar-iso.sh', 'ferramentas/testar-arranque.sh', 'ferramentas/testar-instalador.sh', '.github/workflows/iso.yml']
 
 permissions:
   contents: write
@@ -37,6 +37,14 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get install -y live-build apt-utils ca-certificates python3 &&
             ./construir.sh'
 
+      - name: Guardar os pacotes das atualizações (debs/)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pacotes-carinaeos
+          path: debs/
+          retention-days: 30
+
       - name: Verificar a ISO (igual ao PC de referência)
         run: |
           set -o pipefail
@@ -44,7 +52,7 @@ jobs:
           df -h / | tail -1
           docker run --rm --privileged -v "$PWD:/build" -w /build debian:trixie bash -c '
             apt-get update -q >/dev/null &&
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -q xorriso squashfs-tools >/dev/null &&
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q xorriso squashfs-tools gpg >/dev/null &&
             ./ferramentas/verificar-iso.sh carinaeos-amd64.hybrid.iso' | tee verificacao.txt
 
       - name: Arrancar a ISO numa máquina virtual (entra sem senha? X11 e Wayland)
@@ -120,6 +128,23 @@ jobs:
           gh release create "$TAG" --title "CarinaeOS $V$([ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && echo " (teste $GITHUB_RUN_NUMBER)")" \
             --prerelease --notes-file notas-da-versao.md $N.parte* $N.sha256 verificacao.txt arranque.txt instalacao.txt
 
+      - name: Publicar os pacotes das atualizações (release "atualizacoes", que nunca se apaga)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # o repositório do apt (InRelease, Packages) é assinado fora daqui, com a chave que só existe no PC do
+          # Leo (ferramentas/indice-atualizacoes.sh), e publicado pelo workflow «Atualizações». Aqui só se juntam
+          # os .deb novos: um .deb que já lá esteja NUNCA é substituído (o índice assinado aponta para ele).
+          gh release view atualizacoes >/dev/null 2>&1 || gh release create atualizacoes --prerelease --latest=false \
+            --title "CarinaeOS — atualizações" \
+            --notes "O repositório das atualizações do CarinaeOS (apt). Não é para baixar à mão: o app Atualizações trata de tudo."
+          ja=$(gh release view atualizacoes --json assets --jq '.assets[].name')
+          for f in debs/*.deb; do
+            n=$(basename "$f")
+            if echo "$ja" | grep -qxF "$n"; then echo "já publicado: $n"; else gh release upload atualizacoes "$f" && echo "publicado: $n"; fi
+          done
+
       - name: Deixar só a versão atual
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -128,5 +153,6 @@ jobs:
           TAG=v$(head -1 VERSAO | tr -d ' \n')
           gh release list --limit 200 --json tagName --jq '.[].tagName' | while read t; do
             [ "$t" = "$TAG" ] && continue
+            [ "$t" = atualizacoes ] && continue        # o repositório das atualizações fica sempre
             gh release delete "$t" --yes --cleanup-tag || true
           done

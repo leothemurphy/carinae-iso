@@ -592,6 +592,10 @@ PlasmoidItem {
     }
     // (a janela da Dock não se esconde com o lançador aberto: Configurações › Dock › Esconder e aparecer com o rato)
     readonly property bool lancadorAberto: lancador.visible
+    // 23/12: um menu do botão direito (ou a prévia) aberto: a Dock escondida não se recolhe por baixo dele
+    // (antes recolhia-se ~1 s depois de o rato entrar no menu e o menu desaparecia com ela)
+    property bool menuAberto: false
+    property int previasAbertas: 0
     function abrirMenu(): void {
         lancador.toggle();
     }

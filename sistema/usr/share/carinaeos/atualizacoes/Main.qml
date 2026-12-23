@@ -102,7 +102,8 @@ ApplicationWindow {
                                 visible: text !== ""
                                 text: atu.ocupado ? "Pode continuar a usar o computador. Não o desligue até acabar."
                                     : (!atu.lendo && atu.lista.length > 0)
-                                      ? atu.lista.filter(a => a.origem === "Sistema").length + " do sistema · " + atu.lista.filter(a => a.origem === "Flatpak").length + " aplicativos Flatpak"
+                                      ? (atu.lista.some(a => a.origem === "CarinaeOS") ? "CarinaeOS " + atu.lista.find(a => a.origem === "CarinaeOS").versao + " · " : "")
+                                        + atu.lista.filter(a => a.origem === "Sistema").length + " do sistema · " + atu.lista.filter(a => a.origem === "Flatpak").length + " aplicativos Flatpak"
                                       : ""
                             }
                         }
@@ -159,10 +160,56 @@ ApplicationWindow {
                                 width: parent.width
                                 Text { text: modelData.nome; color: janela.texto; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
                                 Text { text: modelData.versao; color: janela.suave; font.pixelSize: 12 }
-                                Text { text: modelData.origem; color: modelData.origem === "Flatpak" ? Tema.c("#9fb4ff") : janela.suave; font.pixelSize: 11; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
+                                Text { text: modelData.origem; color: modelData.origem === "Flatpak" ? Tema.c("#9fb4ff") : modelData.origem === "CarinaeOS" ? janela.ambar : janela.suave; font.pixelSize: 11; Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight }
                             }
                         }
                     }
+                }
+            }
+
+            // ---- (23/12) a versão nova do CarinaeOS: o número e o que vem nela -----------------
+            Rectangle {
+                visible: !atu.lendo && (atu.novidade.disponivel || "") !== "" && atu.carinaeosNovo === ""
+                Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.fillWidth: true
+                implicitHeight: colNovo.implicitHeight + 40
+                radius: 18; color: Tema.rgba(1, 0.71, 0.43, 0.07); border.width: 1; border.color: Tema.rgba(1, 0.71, 0.43, 0.30)
+                ColumnLayout {
+                    id: colNovo
+                    x: 22; y: 20; width: parent.width - 44
+                    spacing: 10
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 12
+                        Image { source: "image://icone/carinaeos"; Layout.preferredWidth: 34; Layout.preferredHeight: 34; sourceSize: Qt.size(68, 68) }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 1
+                            Text { text: "CarinaeOS " + (atu.novidade.disponivel || ""); color: janela.texto; font.pixelSize: 18; font.weight: Font.DemiBold }
+                            Text {
+                                text: (atu.novidade.instalada ? "Tem a " + atu.novidade.instalada + ". " : "") + "Vem com o «Atualizar agora», com um ponto de restauro antes."
+                                color: janela.suave; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+                            }
+                        }
+                    }
+                    Text { text: "O que vem nesta atualização"; color: janela.ambar; font.pixelSize: 13; font.weight: Font.DemiBold }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; color: janela.texto; font.pixelSize: 13; lineHeight: 1.15
+                        text: (atu.novidade.notas || []).join("\n")
+                    }
+                }
+            }
+            // depois de atualizar o CarinaeOS: o que falta para ficar tudo ativo
+            Rectangle {
+                visible: atu.carinaeosNovo !== "" && !atu.ocupado
+                Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.fillWidth: true
+                implicitHeight: linhaNovo.implicitHeight + 32
+                radius: 18; color: Tema.rgba(0.49, 1, 0.69, 0.07); border.width: 1; border.color: Tema.rgba(0.49, 1, 0.69, 0.30)
+                RowLayout {
+                    id: linhaNovo
+                    x: 22; y: 16; width: parent.width - 44; spacing: 12
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; color: janela.texto; font.pixelSize: 14
+                        text: "CarinaeOS " + atu.carinaeosNovo + " instalado ✓  Algumas mudanças só ficam ativas depois de terminar a sessão e voltar a entrar."
+                    }
+                    Botao { texto: "Terminar a sessão"; principal: true; onCarregado: atu.sairAgora() }
                 }
             }
 
