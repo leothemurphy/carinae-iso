@@ -18,7 +18,7 @@ xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$T/fs.sqfs
 printf '%s\n' usr/local usr/share/carinaeos usr/lib/carinaeos usr/share/icons usr/share/themes usr/share/wallpapers \
   usr/share/backgrounds usr/share/sddm usr/share/xsessions usr/share/wayland-sessions usr/share/applications usr/bin \
   usr/share/xdg-desktop-portal usr/share/polkit-1 usr/share/color-schemes usr/share/Kvantum usr/share/images \
-  usr/share/desktop-base usr/share/doc/carinaeos usr/share/dbus-1 usr/share/gnome-background-properties \
+  usr/share/desktop-base usr/share/doc/carinaeos usr/share/dbus-1 usr/share/gnome-background-properties usr/share/keyrings \
   usr/lib/systemd usr/lib/udev usr/lib/live usr/lib/os-release usr/lib/modules-load.d usr/lib/sysctl.d usr/lib/tmpfiles.d \
   etc opt var/lib/dpkg/status var/lib/dpkg/info > "$T/pastas"
 unsquashfs -n -d "$T/r" -ef "$T/pastas" "$T/fs.sqfs" >/dev/null 2>&1 || { echo "ERRO: não abri o squashfs"; exit 1; }
