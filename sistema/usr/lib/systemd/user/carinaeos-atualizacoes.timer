@@ -1,9 +1,9 @@
 [Unit]
-Description=Ver se há atualizações uma vez por dia (CarinaeOS)
+Description=Ver se há atualizações (10 min depois de entrar e de 6 em 6 horas) — CarinaeOS
 
 [Timer]
-OnStartupSec=15min
-OnUnitActiveSec=1d
+OnStartupSec=10min
+OnUnitActiveSec=6h
 Persistent=true
 
 [Install]

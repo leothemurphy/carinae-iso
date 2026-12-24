@@ -15,6 +15,7 @@ sys.path.insert(0, '/usr/share/carinaeos/comum')
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 AJUDANTE = '/usr/lib/carinaeos/atualizar'
+PROCURAR = '/usr/lib/carinaeos/atualizacoes-procurar'   # (24/12) só apt-get update, pelo pkexec sem senha
 PONTOS = '/timeshift/snapshots'
 ESTADO = os.path.join(os.environ.get('XDG_CACHE_HOME', os.path.expanduser('~/.cache')), 'carinaeos', 'atualizacoes.json')
 INFO = os.path.join(os.path.dirname(ESTADO), 'pontos-info.json')
@@ -194,8 +195,15 @@ def destinos():
     return r
 
 
+def procurar_agora():
+    """vai mesmo ver se há versões novas (apt-get update, sem senha); se não der, fica o que o apt já sabia"""
+    if os.path.exists(PROCURAR):
+        cmd(['pkexec', PROCURAR], 330)
+
+
 def verificar():
     """Aviso (uma vez por dia e só se houver novidades), com o botão para abrir o app."""
+    procurar_agora()
     p = pendentes()
     try:
         with open(ESTADO) as f:
@@ -261,7 +269,9 @@ def janela():
             self._confirmar = False   # depois de atualizar: «Pronto» só se a lista ficar mesmo vazia
             self._novidade = dict(instalada='', disponivel='', notas=[])
             self._carinaeosNovo = ''  # a versão do CarinaeOS que acabou de ser instalada
+            self._procurando = False
             self.ler()
+            self.procurar()          # e logo a seguir vai mesmo ver ao repositório se há novidades
 
         lista = Property('QVariantList', lambda s: s._lista, notify=mudou)
         pontosRestauro = Property('QVariantList', lambda s: s._pontos, notify=mudou)
@@ -328,6 +338,26 @@ def janela():
         def exportar(self, nome, pasta, casa, senha):
             self._arquivo = ''
             self._correr(['exportar', nome, pasta, 'sim' if casa else 'nao', os.environ.get('USER') or ''], senha)
+
+        procurando = Property(bool, lambda s: s._procurando, notify=mudou)
+
+        @Slot()
+        def procurar(self):
+            """(24/12) o «Procurar de novo»: apt-get update (sem senha) e depois ler a lista"""
+            if self._procurando or self._ocupado or not os.path.exists(PROCURAR):
+                if not os.path.exists(PROCURAR):
+                    self.ler()
+                return
+            self._procurando = True
+            self.mudou.emit()
+            p = QProcess(self)
+
+            def fim(*_):
+                self._procurando = False
+                self.ler()
+            p.finished.connect(fim)
+            p.start('pkexec', [PROCURAR])
+            self._pp = p
 
         @Slot()
         def ler(self):

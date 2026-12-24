@@ -1,0 +1,8 @@
+#!/bin/bash
+# CarinaeOS — procurar atualizações: só lê as listas do apt (apt-get update), não instala nada. Corre como root pelo
+# pkexec SEM pedir senha (org.carinaeos.atualizacoes.procurar), para o «Procurar de novo» do app Atualizações e o aviso
+# diário irem mesmo ver se há versões novas (do CarinaeOS e do Debian). 24/12/2026.
+[ "$(id -u)" -eq 0 ] || { echo "corra com pkexec"; exit 1; }
+grep -qw boot=live /proc/cmdline 2>/dev/null && exit 0
+set -o pipefail
+timeout 300 apt-get update -q -o DPkg::Lock::Timeout=60 2>&1 | tail -5

@@ -112,7 +112,7 @@ ApplicationWindow {
                             texto: "Atualizar agora"; principal: true; ativo: !atu.lendo
                             onCarregado: atu.atualizar()
                         }
-                        Botao { visible: !atu.ocupado && atu.lista.length === 0; texto: "Procurar de novo"; ativo: !atu.lendo; onCarregado: atu.ler() }
+                        Botao { visible: !atu.ocupado && atu.lista.length === 0; texto: atu.procurando ? "A procurar…" : "Procurar de novo"; ativo: !atu.lendo && !atu.procurando; onCarregado: atu.procurar() }
                     }
                     Text {
                         visible: atu.erro !== ""; Layout.fillWidth: true; wrapMode: Text.Wrap

@@ -1,2 +1,2 @@
-- Ecrã de entrada: o aro da foto, o campo da senha e o botão de entrar passam a ter a cor do lótus (lilás).
-- Forçar o encerramento (Ctrl+Alt+Del): mostra também os aplicativos que correm em segundo plano, sem janela aberta (os da bandeja e os serviços), como no Gestor de Tarefas do Windows — e encerra-os.
+- As atualizações chegam sozinhas: o sistema vai procurar versões novas 10 minutos depois de entrar e de 6 em 6 horas, e avisa com uma notificação — sem ser preciso escrever nenhum comando.
+- No app Atualizações, o «Procurar de novo» vai mesmo procurar (antes só relia o que já sabia).
