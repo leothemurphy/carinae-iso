@@ -34,11 +34,19 @@ ApplicationWindow {
                 anchors.fill: parent; anchors.margins: 6; spacing: 2
                 model: encerrar.apps
                 ScrollBar.vertical: ScrollBar {}
-                delegate: Rectangle {
+                delegate: Item {
                     required property var modelData
                     readonly property bool sel: janela.escolhido === modelData.chave
-                    width: ListView.view.width; height: 48; radius: 8
-                    color: sel ? Tema.rgba(1, 0.42, 0.5, 0.22) : ma.containsMouse ? Tema.rgba(1, 1, 1, 0.05) : "transparent"
+                    // 24/12: antes do primeiro que corre sem janela, o título «Em segundo plano» (como no Windows)
+                    readonly property real topo: modelData.cabecalho ? 30 : 0
+                    width: ListView.view.width; height: 48 + topo
+                    Text {
+                        visible: !!modelData.cabecalho; x: 12; y: 8
+                        text: (modelData.cabecalho || "") + " — sem janela aberta"; color: janela.suave; font.pixelSize: 12; font.weight: Font.DemiBold
+                    }
+                    Rectangle {
+                    y: parent.topo; width: parent.width; height: 48; radius: 8
+                    color: parent.sel ? Tema.rgba(1, 0.42, 0.5, 0.22) : ma.containsMouse ? Tema.rgba(1, 1, 1, 0.05) : "transparent"
                     Image { x: 12; anchors.verticalCenter: parent.verticalCenter; width: 28; height: 28; sourceSize: Qt.size(56, 56)
                             source: "image://icone/" + (modelData.icone || "application-x-executable") }
                     Column {
@@ -49,6 +57,7 @@ ApplicationWindow {
                     }
                     MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: janela.escolhido = modelData.chave
                                 onDoubleClicked: encerrar.encerrar(modelData.chave) }
+                    }
                 }
                 Text { anchors.centerIn: parent; visible: lista.count === 0; text: "Nenhum aplicativo aberto"; color: janela.suave }
             }

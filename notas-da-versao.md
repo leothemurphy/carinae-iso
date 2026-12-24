@@ -1,3 +1,11 @@
+## CarinaeOS 1.8.1
+
+Quem já tem a 1.8 recebe esta versão no app **Atualizações** (não é preciso reinstalar).
+
+### O que vem
+- **Ecrã de entrada** na cor do lótus: o aro da foto, a senha e o botão de entrar em lilás.
+- **Forçar o encerramento** (Ctrl+Alt+Del): mostra também o que corre **em segundo plano** (sem janela), como no Windows.
+
 ## CarinaeOS 1.8
 
 A primeira versão com **atualizações**: quem instala a 1.8 recebe as versões seguintes (1.8.1, 1.8.2, …) no app
@@ -15,6 +23,6 @@ A primeira versão com **atualizações**: quem instala a 1.8 recebe as versões
 Baixe todas as partes (`.parte00`, `.parte01`, …) para a mesma pasta e junte-as:
 
 - **Linux / macOS:** `cat CarinaeOS-*-amd64.iso.parte* > CarinaeOS.iso`
-- **Windows (PowerShell):** `cmd /c copy /b CarinaeOS-1.8-amd64.iso.parte00+CarinaeOS-1.8-amd64.iso.parte01 CarinaeOS.iso`
+- **Windows (PowerShell):** `cmd /c copy /b CarinaeOS-1.8.1-amd64.iso.parte00+CarinaeOS-1.8.1-amd64.iso.parte01 CarinaeOS.iso`
 
 Confirme com o `.sha256` e grave numa pen com o Balena Etcher, o Rufus ou `dd`.

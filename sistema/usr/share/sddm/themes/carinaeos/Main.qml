@@ -139,10 +139,12 @@ Rectangle {
     }
 
     // ---- baixo: o utilizador e a senha ----------------------------------------
-    // 23/12: o campo de entrada num cartão de vidro (como pediu o Leo): a foto redonda com um aro verde-água
+    // 23/12: o campo de entrada num cartão de vidro (como pediu o Leo): a foto redonda com um aro na cor do lótus
     // meio por cima do cartão, o nome por baixo e a senha numa pílula escura com o botão redondo de entrar.
     // O resto do ecrã (lótus, data, horas, sessão, teclado, energia) fica como estava.
-    readonly property color acento: "#2ec9bd"
+    // 24/12: a cor é a do lótus (o lilás do lotus.svg: #efe6ff → #a98bff), não verde-água
+    readonly property color acento: "#a98bff"
+    readonly property color acentoClaro: "#c9b6ff"
     property var nomesReais: []
     property var fotos: []
     // os dados de cada utilizador (nome de login, nome a mostrar, foto), sem desenhar nada
@@ -278,7 +280,7 @@ Rectangle {
                 style: Text.Raised; styleColor: "#30000000"
             }
 
-            // a senha: uma pílula escura, com o aro verde-água quando se escreve
+            // a senha: uma pílula escura, com o aro lilás (do lótus) quando se escreve
             Item {
                 id: caixaSenha
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -326,14 +328,17 @@ Rectangle {
                     font.family: raiz.letra
                     font.pixelSize: 13.5 * raiz.s
                 }
-                // o botão de entrar: redondo, verde-água, sempre à vista (mais vivo quando há senha)
+                // o botão de entrar: redondo, no lilás do lótus (de cima para baixo, como a flor), sempre à vista
                 Rectangle {
                     width: 28 * raiz.s; height: width
                     radius: width / 2
                     anchors.right: parent.right
                     anchors.rightMargin: 5 * raiz.s
                     anchors.verticalCenter: parent.verticalCenter
-                    color: botaoEntrar.containsMouse ? Qt.lighter(raiz.acento, 1.12) : raiz.acento
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: botaoEntrar.containsMouse ? Qt.lighter(raiz.acentoClaro, 1.08) : raiz.acentoClaro }
+                        GradientStop { position: 1.0; color: botaoEntrar.containsMouse ? Qt.lighter(raiz.acento, 1.08) : raiz.acento }
+                    }
                     opacity: senha.text.length > 0 ? 1 : 0.75
                     Behavior on opacity { NumberAnimation { duration: 150 } }
                     Image {

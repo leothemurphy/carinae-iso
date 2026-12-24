@@ -8,11 +8,15 @@
 # Apps Flatpak anunciam o número de processo de dentro da caixa de areia: fecham-se com "flatpak kill".
 # Se nada disso servir, corta-se a ligação da janela ao servidor gráfico (xkill).
 # 23/12: na sessão Wayland a lista vem da Gravidade-wl ("janelas" no socket dela), porque lá não há xprop.
+# 24/12: também os que correm EM SEGUNDO PLANO (sem janela: na bandeja, serviços como o KDE Connect, o Chrome com
+#        «continuar em segundo plano»…), como no Gestor de Tarefas do Windows. Um processo conta se for de um
+#        aplicativo instalado (o programa de um .desktop, também os do arranque automático) ou de um Flatpak.
 import configparser
 import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -79,6 +83,144 @@ def _desktops():
             if d.get('StartupWMClass'):
                 m[d['StartupWMClass'].lower()] = v
     return m
+
+
+# processos do utilizador que nunca aparecem como «em segundo plano» (peças da sessão, não aplicativos)
+SESSAO = {'dbus-daemon', 'dbus-broker', 'dbus-broker-lau', 'pipewire', 'pipewire-pulse', 'wireplumber', 'systemd',
+          '(sd-pam)', 'at-spi-bus-laun', 'at-spi2-registr', 'xdg-desktop-por', 'xdg-document-po', 'xdg-permission-',
+          'gvfsd', 'gvfsd-fuse', 'gvfs-udisks2-vo', 'gvfsd-metadata', 'gnome-keyring-d', 'polkit-kde-auth',
+          'polkit-gnome-au', 'lxpolkit', 'xdg-user-dirs-u', 'kded6', 'kded5', 'kglobalaccel', 'ksmserver', 'Xwayland',
+          'Xorg', 'xembedsniproxy', 'gmenudbusmenupr', 'ibus-daemon', 'fcitx5', 'dconf-service', 'agent', 'ssh-agent',
+          'gpg-agent', 'geoclue', 'obexd', 'evolution-sourc', 'tracker-miner-f', 'baloo_file', 'xsettingsd',
+          'sddm-helper', 'login', 'bash', 'sh', 'zsh', 'sudo', 'sleep'}
+# os intérpretes (o «Python 3.13» do Debian e afins) não são aplicativos: os nossos apps em Python têm sempre janela
+INTERPRETE = re.compile(r'^(python[0-9.]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|java|lua[0-9.]*|wish[0-9.]*|tclsh[0-9.]*)$')
+PASTAS_COMUNS = ('/usr/bin', '/bin', '/usr/local/bin', '/usr/sbin', '/sbin', '/usr/games', '/usr/lib', '/usr/libexec',
+                 '/usr/lib/x86_64-linux-gnu', '/usr/share')
+
+
+def _programa_do_exec(linha):
+    """o programa de uma linha Exec= (sem env, variáveis e argumentos)"""
+    try:
+        partes = shlex.split(linha)
+    except ValueError:
+        partes = linha.split()
+    while partes and (partes[0] == 'env' or ('=' in partes[0] and not partes[0].startswith('/'))):
+        partes.pop(0)
+    return partes[0] if partes else ''
+
+
+def _programas():
+    """(por nome do programa, por pasta própria) -> (nome, ícone, id do .desktop): os aplicativos instalados e os do
+    arranque automático. A «pasta própria» serve aos que se instalam em /opt/X (ex.: o Chrome, que corre como
+    /opt/google/chrome/chrome mas se lança por /usr/bin/google-chrome-stable)."""
+    pastas = ['/etc/xdg/autostart', os.path.expanduser('~/.config/autostart'),
+              os.path.expanduser('~/.local/share/applications'), '/usr/local/share/applications', '/usr/share/applications']
+    por_nome, por_pasta = {}, {}
+    for p in reversed(pastas):
+        for f in glob.glob(os.path.join(p, '*.desktop')):
+            cp = configparser.RawConfigParser(strict=False, interpolation=None)
+            cp.optionxform = str
+            try:
+                cp.read(f, encoding='utf-8')
+                d = cp['Desktop Entry']
+            except Exception:
+                continue
+            prog = _programa_do_exec(d.get('Exec', ''))
+            if not prog or os.path.basename(prog) in ('flatpak', 'sh', 'bash', 'env', 'xdg-open') or INTERPRETE.match(os.path.basename(prog)):
+                continue
+            ident = os.path.basename(f)[:-8]
+            if 'autostart' in p and os.path.basename(prog).startswith(('carinae', 'aurora', 'gravidade')):
+                continue                                # peças da própria sessão (arranque automático do CarinaeOS)
+            v = (d.get('Name', ident), d.get('Icon', ident), ident)
+            caminho = prog if prog.startswith('/') else (shutil.which(prog) or '')
+            for n in {os.path.basename(prog), os.path.basename(os.path.realpath(caminho)) if caminho else ''} - {''}:
+                por_nome.setdefault(n[:15], v)          # /proc/N/comm só tem 15 caracteres
+            if caminho:
+                pasta = os.path.dirname(os.path.realpath(caminho))
+                if pasta not in PASTAS_COMUNS and not pasta.startswith(('/usr/lib/', '/usr/share/')):
+                    por_pasta.setdefault(pasta, v)
+    return por_nome, por_pasta
+
+
+def _pais():
+    r = {}
+    for p in glob.glob('/proc/[0-9]*/stat'):
+        try:
+            with open(p) as f:
+                s = f.read()
+            r[int(p.split('/')[2])] = int(s.rsplit(')', 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            pass
+    return r
+
+
+def segundo_plano(abertos):
+    """Os aplicativos que correm sem janela (abertos = o que janelas() devolveu: esses não se repetem)."""
+    por_nome, por_pasta = _programas()
+    fps = _flatpaks()
+    ja_apps = {a.get('app', '').lower() for a in abertos if a.get('app')}
+    ja_fp = {a.get('flatpak') for a in abertos if a.get('flatpak')}
+    pais = _pais()
+    com_janela = {a['pid'] for a in abertos if a.get('pid')}
+
+    def tem_janela_acima(pid):
+        visto = 0
+        while pid > 1 and visto < 64:
+            if pid in com_janela:
+                return True
+            pid = pais.get(pid, 0)
+            visto += 1
+        return False
+
+    res = {}
+    for fp, pid in fps.items():
+        if fp in ja_fp:
+            continue
+        des = _desktops()
+        d = des.get(fp.lower())
+        if d and d[2].lower() in ja_apps:
+            continue
+        res['flatpak:' + fp] = dict(chave='flatpak:' + fp, nome=d[0] if d else fp, icone=d[1] if d else fp, app=d[2] if d else fp,
+                                    pid=pid, flatpak=fp, janelas=[], titulo='', segundo=True)
+    fp_pids = set()
+    for pid in fps.values():
+        fp_pids.update(_filhos(pid))
+    for pid in sorted(pais):
+        if pid == os.getpid() or _proc_uid(pid) != EU or pid in fp_pids:
+            continue
+        comm = _comm(pid)
+        if comm in IGNORAR or comm in SESSAO or INTERPRETE.match(comm):
+            continue
+        try:
+            exe = os.readlink('/proc/%d/exe' % pid)
+        except OSError:
+            continue
+        exe = exe.replace(' (deleted)', '')
+        if exe.startswith(('/usr/local/share/carinaeos', '/usr/lib/carinaeos', '/usr/local/lib/carinaeos')):
+            continue                                    # peças do próprio ambiente
+        d = por_nome.get(comm) or por_nome.get(os.path.basename(exe)[:15]) or por_pasta.get(os.path.dirname(exe))
+        if not d or d[2].lower() in ja_apps or tem_janela_acima(pid):
+            continue
+        # um só por aplicativo: o processo de cima (o pai dos outros do mesmo aplicativo)
+        if pais.get(pid, 0) in res.get('app:' + d[2], {}).get('pids', set()):
+            res['app:' + d[2]]['pids'].add(pid)
+            continue
+        a = res.setdefault('app:' + d[2], dict(chave='app:' + d[2], nome=d[0], icone=d[1], app=d[2], pid=pid, flatpak='',
+                                                janelas=[], titulo='', segundo=True, pids=set()))
+        a['pids'].add(pid)
+    for a in res.values():
+        a['pids'] = sorted(a.get('pids', ()))     # todos os processos do aplicativo (ex.: um que se separou)
+    return sorted(res.values(), key=lambda a: a['nome'].lower())
+
+
+def tudo():
+    """os aplicativos com janela e, a seguir, os que estão em segundo plano"""
+    abertos = janelas()
+    fundo = segundo_plano(abertos)
+    if fundo:
+        fundo[0]['cabecalho'] = 'Em segundo plano'
+    return abertos + fundo
 
 
 def _flatpaks():
@@ -238,6 +380,9 @@ def encerrar(a):
     if a.get('flatpak'):
         subprocess.run(['flatpak', 'kill', a['flatpak']], capture_output=True, timeout=20)
         return True
+    if a.get('pids'):        # em segundo plano: todos os processos de cima do aplicativo
+        r = [_matar_arvore(p) for p in a['pids'] if _proc_uid(p) == EU and _comm(p) not in IGNORAR]
+        return any(r)
     if a.get('pid') and _proc_uid(a['pid']) == EU and _comm(a['pid']) not in IGNORAR:
         return _matar_arvore(a['pid'])
     x11 = [w for w in a.get('janelas', []) if not str(w).startswith('wl:')]
@@ -270,7 +415,7 @@ if __name__ == '__main__':
         p = arg('--pid')
         sys.exit(da_dock(int(p) if p.isdigit() else 0, arg('--app')))
     if '--listar' in sys.argv:
-        print(json.dumps(janelas(), ensure_ascii=False, indent=1))
+        print(json.dumps(tudo(), ensure_ascii=False, indent=1))
         sys.exit(0)
 
     from base import iniciar
@@ -301,7 +446,7 @@ if __name__ == '__main__':
 
         @Slot()
         def atualizar(self):
-            threading.Thread(target=lambda: self._chegou.emit(janelas()), daemon=True).start()
+            threading.Thread(target=lambda: self._chegou.emit(tudo()), daemon=True).start()
 
         @Slot(str)
         def acao(self, qual):
@@ -336,7 +481,7 @@ if __name__ == '__main__':
             def t():
                 ok = encerrar(a)
                 self._msg = ('✓ %s foi encerrado.' if ok else 'Não consegui encerrar %s.') % a['nome']
-                self._chegou.emit(janelas())
+                self._chegou.emit(tudo())
             threading.Thread(target=t, daemon=True).start()
 
     sys.exit(iniciar('carinaeos-encerrar', 'Forçar o encerramento', 'process-stop', os.path.join(AQUI, 'Main.qml'),
