@@ -1,0 +1,70 @@
+Package: carinaeos-arte
+Architecture: all
+Version: 1.8
+Priority: optional
+Section: misc
+Maintainer: CarinaeOS <atualizacoes@carinae-os.pt>
+Installed-Size: 210068
+Filename: ./carinaeos-arte_1.8_all.deb
+Size: 98633732
+MD5sum: f2bf5a972d2da1855dcb1d2e3760d008
+SHA1: bc4a2c733058d8a9ac855b15b6f1e213313c3ff9
+SHA256: 88097c7695e5ed289c2ea2d4199dee1909bfa757b200f63ee8bb264f1062998e
+SHA512: 75563d009ab80f2c47d50fe3d053f4d3edd7b26bc27e7eb7edf5a7f9643ed3c050c2b59e5b331caaccf08423f70d4edc3deaf2b9500755ead2fcfbf504a94f8f
+Homepage: https://carinae-os.pt
+Description: CarinaeOS: papéis de parede, ícones e temas
+
+Package: carinaeos-repositorio
+Architecture: all
+Version: 1.8
+Priority: optional
+Section: misc
+Maintainer: CarinaeOS <atualizacoes@carinae-os.pt>
+Installed-Size: 68
+Filename: ./carinaeos-repositorio_1.8_all.deb
+Size: 2672
+MD5sum: 1d8ae68ce24dd4ec23b5587b71ef2a27
+SHA1: 7413d477d79f79486e75e51414ca656fb567bee9
+SHA256: 6a3d64361680c2d7d35584035c77a8853c8d5ab42de4891b24f50d1e09db061d
+SHA512: ef2b407d4e5b25e089479defa725d63ac257570f1ef2dc22cb1db8633f81c354a28a6c236db14531e70dd626b8c228b8a7ba7bd9ff235bbe78708de27d199b6b
+Homepage: https://carinae-os.pt
+Description: CarinaeOS: o repositório das atualizações e as migrações
+
+Package: carinaeos-sistema
+Architecture: amd64
+Version: 1.8
+Priority: optional
+Section: misc
+Maintainer: CarinaeOS <atualizacoes@carinae-os.pt>
+Installed-Size: 67528
+Filename: ./carinaeos-sistema_1.8_amd64.deb
+Size: 18424200
+MD5sum: 03c76df22d81cd7c0a7e84baf6b5a1ca
+SHA1: 4fce2661f8223eac475a2e08b38d7f573457dbcd
+SHA256: e9bf8e626124777ece5357e6de08405056650f20088e8066d06ba8b26c7084f4
+SHA512: c1f144702a0d0428220e57b2f14173af7e309eeb2ee05a89a8997864b61984dd8fbce4ebcd8de0d4f36c09259b9e5570bd683ee0eec373cd0b2dd3018897092b
+Homepage: https://carinae-os.pt
+Description: CarinaeOS: os programas, as apps e as sessões
+
+Package: carinaeos
+Architecture: all
+Version: 1.8
+Priority: optional
+Section: misc
+Maintainer: CarinaeOS <atualizacoes@carinae-os.pt>
+Installed-Size: 4
+Depends: carinaeos-sistema (= 1.8), carinaeos-arte (>= 1.8), carinaeos-repositorio (= 1.8)
+Filename: ./carinaeos_1.8_all.deb
+Size: 1224
+MD5sum: 7dcce5e95b31c738d4aee36bff279d0f
+SHA1: 79707c1092f8d3f8254a6179c3f581c0e04027b9
+SHA256: 28c1bc4aa7189965f769fea329d670746d77eb365c4cf2342402bdb39fce80cd
+SHA512: f38e446aa77fb3bc9247d795b26b0433e82ed1bd408dbe74b8b3e77bc36bee222d8b46d91504c9aaa8b087731fe45070d886db13858126a502fa1c98edfd9707
+Homepage: https://carinae-os.pt
+Description: CarinaeOS 1.8
+ - Atualizações do CarinaeOS: a partir de agora as versões novas chegam pelo app Atualizações, sem reinstalar. Cada uma tem um número e a lista do que vem nela; antes de atualizar é criado um ponto de restauro.
+ - Dock: o menu do botão direito dos ícones já não desaparece sozinho (com a Dock em «esconder e aparecer com o rato»).
+ - Ctrl+Alt+Del e Ctrl+Shift+Esc, como no Windows: abrem o «Forçar o encerramento» (fechar um aplicativo travado; bloquear, sair, desligar, Monitor). Também na sessão Wayland.
+ - Ecrã de entrada: o campo de entrada novo, com a foto redonda, um cartão de vidro e a senha numa pílula com o botão de entrar.
+ - Algumas mudanças (o Ctrl+Alt+Del na sessão Wayland) só ficam ativas depois de terminar a sessão e voltar a entrar.
+

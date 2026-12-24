@@ -3,27 +3,31 @@ Hash: SHA512
 
 Architectures: amd64 all
 Codename: estavel
-Date: Wed, 23 Dec 2026 22:25:34 +0000
+Date: Thu, 24 Dec 2026 00:48:32 +0000
 Description: CarinaeOS - atualizações
 Label: CarinaeOS
 Origin: CarinaeOS
 Suite: estavel
 MD5Sum:
- d41d8cd98f00b204e9800998ecf8427e                0 Packages
- 4a4dd3598707603b3f76a2378a4504aa               20 Packages.gz
+ f97aaffa1c7952e21113bf9aa9772e10             3276 Packages
+ db22872a2bbdf1c9b49cbea5e4447144             1571 Packages.gz
+ 9be9b48dd941dd607c154d87a114c955              965 Release
 SHA1:
- da39a3ee5e6b4b0d3255bfef95601890afd80709                0 Packages
- a0fddd5458378c1bf3c10dd2f5c060d1347741ed               20 Packages.gz
+ 35419099de21224d79b418e9630576487265f717             3276 Packages
+ cfa50655fb895f6cd9220238649d6adcbda9cbc0             1571 Packages.gz
+ 1b67031e476456cc25ddf24def6ecaddc7ea1d9e              965 Release
 SHA256:
- e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855                0 Packages
- f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec               20 Packages.gz
+ 63d70b29fb2f68359e2b72f3201decd4aca63c1840df3aab1d4d1e2ecd85e5a6             3276 Packages
+ 3a7ca6c75776153393aa8d141902ad270ed53ef893248479a09cbf6c5226461d             1571 Packages.gz
+ b14e3efe5a955270aba2c978a29657eb46fb4f6b557375535a3c5abcda7e4a2c              965 Release
 SHA512:
- cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e                0 Packages
- 1b46b9b08d5b338be9d732a1724795b2eab63daffde377218727c90857b79fe6a47bceed495117fcde60f7339812ef75ef4c69f82dd79fb69b6cbf8006b521f2               20 Packages.gz
+ 8b5fbfcefd0ffbe18049f0bc2b5e18e79fd272d64383c059789b31cdeea9af27e328911dc3bd6410a9f2b80317318a0804d71cc4572e3f806f7afe10e065d864             3276 Packages
+ e2077497e0d1cdb315c1d48f3f145914d3e477e608e258e1933f1e3c61451344c5cb5be23d201c166708fb6ee0d1a78ac52f74c075cfde4df7b524f157a94fbc             1571 Packages.gz
+ 38330618b02ec47421bcfa212beb221c8c68fe7336d7131dd7379831a579e26cf619424efc213f3a413982e4de87b534b96107e4ebc3bf52591fbd5ac764de9a              965 Release
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQRjFHhhaFUT++VulHYDwWS3PVe8RQUCayxKXgAKCRADwWS3PVe8
-Rfp4AQCM+x/sD4BbUAVEtAjzk1q35qLRGYcfrdcyBm+NK2T/CgEAoCBn0Lczhpv4
-upbzcxDmZSforgMqzJGRksA8FYWFfw4=
-=j6sP
+iHUEARYKAB0WIQRjFHhhaFUT++VulHYDwWS3PVe8RQUCayxr4AAKCRADwWS3PVe8
+RRVmAQCbzGyN0EN3V7wxRTVuwkLa4faKNgaVJ9CisNQ4GkQpYwD6ApOolgTJTBfu
+Nv8CID/tLy7CsH0UydwvNlmopwDDcAY=
+=Aswt
 -----END PGP SIGNATURE-----
