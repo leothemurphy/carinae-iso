@@ -32,6 +32,22 @@ Description: CarinaeOS: o repositório das atualizações e as migrações
 
 Package: carinaeos-repositorio
 Architecture: all
+Version: 1.8.2
+Priority: optional
+Section: misc
+Maintainer: CarinaeOS <atualizacoes@carinae-os.pt>
+Installed-Size: 68
+Filename: ./carinaeos-repositorio_1.8.2_all.deb
+Size: 2672
+MD5sum: 92ba7acdaab2b8ad8d61e0c671d03f4a
+SHA1: 41247e0a7e26af6549a5350bc4476bdb78f3c81d
+SHA256: c267ba00423837fb7e5f70003bb9b3bd54ebd107a97f17b536f774ebe01d78f6
+SHA512: 756d5276a3bb2dc26c666b31f6125fc51cda5a7503eb48159c03c59d4a03fa81a3f0d41762c96e2dfedfb04cefbff64d63f5dab94cce42732b5ce5d7962e17c2
+Homepage: https://carinae-os.pt
+Description: CarinaeOS: o repositório das atualizações e as migrações
+
+Package: carinaeos-repositorio
+Architecture: all
 Version: 1.8
 Priority: optional
 Section: misc
@@ -59,6 +75,22 @@ MD5sum: b2cb66688c9ad33d69839121b53fc7b2
 SHA1: a75fea31a58940b56ddf5bf5f7310b09f74f43e9
 SHA256: fcec6a82acefa645df24be1ab8b02704e3ff9c7d3c6b5c8f9379d180b9165baa
 SHA512: cd87c12feefa23c115bde8a7b455838275dcadfb66b5c36d867392b89cbdf98065cff5f42ddce53c3bf4708107fc66f30ae0f9f4b764be8e3d1e8f64d22d3a5c
+Homepage: https://carinae-os.pt
+Description: CarinaeOS: os programas, as apps e as sessões
+
+Package: carinaeos-sistema
+Architecture: amd64
+Version: 1.8.2
+Priority: optional
+Section: misc
+Maintainer: CarinaeOS <atualizacoes@carinae-os.pt>
+Installed-Size: 67540
+Filename: ./carinaeos-sistema_1.8.2_amd64.deb
+Size: 18426384
+MD5sum: 78e014d38b03ffd3767254ee8f25a1cc
+SHA1: 5a08c08d9b5f243207800aecfb7e579d7fe3cf6f
+SHA256: 103d925eaa7c1abb7f0f5367388f5e2769f4d22ce1c194d71c521911502e9f0a
+SHA512: e1f9521ad350ed5109db96dc32545f8be2c3dec0fc494d7ed3d38f85837edc9ee1dfc997ef38448d0c592fa4f88a12464140f289aad18d9cec25ef79e8ecc3a9
 Homepage: https://carinae-os.pt
 Description: CarinaeOS: os programas, as apps e as sessões
 
@@ -96,6 +128,25 @@ Homepage: https://carinae-os.pt
 Description: CarinaeOS 1.8.1
  - Ecrã de entrada: o aro da foto, o campo da senha e o botão de entrar passam a ter a cor do lótus (lilás).
  - Forçar o encerramento (Ctrl+Alt+Del): mostra também os aplicativos que correm em segundo plano, sem janela aberta (os da bandeja e os serviços), como no Gestor de Tarefas do Windows — e encerra-os.
+
+Package: carinaeos
+Architecture: all
+Version: 1.8.2
+Priority: optional
+Section: misc
+Maintainer: CarinaeOS <atualizacoes@carinae-os.pt>
+Installed-Size: 4
+Depends: carinaeos-sistema (= 1.8.2), carinaeos-arte (>= 1.8), carinaeos-repositorio (= 1.8.2)
+Filename: ./carinaeos_1.8.2_all.deb
+Size: 956
+MD5sum: 3f133661086bd8bf4f78aed4eb8225bf
+SHA1: f4d14f662ccef9dad69cae1af47efcb966d31179
+SHA256: 681826b0cf1ad0615dbeaa5d0f2109f36a76ffc0319b0981678802d7990ff070
+SHA512: d3f3e4dd7f8beb6bc0863a5ab71dabcff442afa94e7a55e3c65254cf4555f91d877706e40511aa6fb8542ccf0f03623b55176097afd35c92c5c1c89b62195480
+Homepage: https://carinae-os.pt
+Description: CarinaeOS 1.8.2
+ - As atualizações chegam sozinhas: o sistema vai procurar versões novas 10 minutos depois de entrar e de 6 em 6 horas, e avisa com uma notificação — sem ser preciso escrever nenhum comando.
+ - No app Atualizações, o «Procurar de novo» vai mesmo procurar (antes só relia o que já sabia).
 
 Package: carinaeos
 Architecture: all

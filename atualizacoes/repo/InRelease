@@ -3,31 +3,31 @@ Hash: SHA512
 
 Architectures: amd64 all
 Codename: estavel
-Date: Thu, 24 Dec 2026 10:56:23 +0000
+Date: Thu, 24 Dec 2026 12:33:14 +0000
 Description: CarinaeOS - atualizações
 Label: CarinaeOS
 Origin: CarinaeOS
 Suite: estavel
 MD5Sum:
- 178d1897edc25e746b4aa03d3129d850             5502 Packages
- ad3a048aa7dfdfc1f56f31cae0076187             2314 Packages.gz
- 4fa47f1dfa34c41af99795def5d524a0             1337 Release
+ 240786141d1511ad8d34c3c88b89c871             7710 Packages
+ b67f900bf3e6ee0e245cf6689b94ec42             3025 Packages.gz
+ ff3b21b0e59ae3ec8795149c91ec636d             1337 Release
 SHA1:
- 57eb207e207d858ab7321c04679cdb1a3413c9c2             5502 Packages
- c773c7e29f96d018b0098b55417181f31356d8eb             2314 Packages.gz
- e16e74f72546f655d856abdf21664181f046e99d             1337 Release
+ ceed16441f9c0a4dfab9fbabee2da8c5994d879a             7710 Packages
+ cc0d91abfd78ed9569e6443274364a8ec91d110e             3025 Packages.gz
+ d8a169c72739c41ba49a439fdf6e2b8b536b4128             1337 Release
 SHA256:
- e97a2bfe76a8e68e76bcc78c2b6bbade52875713a213fae53f8df2d18f9e3ea3             5502 Packages
- 4cebb70b1e0a37e3a7d98d3aa1a0e464656f833848b05b4775215ab6ae73712d             2314 Packages.gz
- 02e4c950b4f17dd7ef0f55a4d1b493df89ec11d5dd438124e400ff4bbfbb2253             1337 Release
+ 5fbfeb60f92711b8f12674d9ca15f9be40eedabb188b937eeb546c88353e2fa4             7710 Packages
+ fbd30641939c9f0b66b66b7f0a174fa973142084d0f78ef484bc1c764e04c55b             3025 Packages.gz
+ 7c8b525a40ba36fd5f12a0198ec4886d4f9ae2352cc818e87bfe7f903a73f541             1337 Release
 SHA512:
- dab97a4a9c73bdca0e437d5f04c4228f27c144129137fe3a65d2ab5a643555802a654010b762f82eb8500a988ce41ea84f38fd4321949969e6cf98d5e738060f             5502 Packages
- d499b8cc226d112c493129e28637abeba12304415ce9abb244a9baea09e819b1517dfc39050df2dddc4d11cf458548dcaa354a0bb437f55d52c7d8a4c49b84d4             2314 Packages.gz
- 8807d9104e9c9c3ff208fd5db207b6978926cda1c39bbfe85addd11c40b583f97e78821f07e48284cc74f8850999ec6b5528386c9e35ea2d8e087e7d74db4b17             1337 Release
+ e1a57567e867c78f418370ae588d0c88da60332b948459d3aae8545a5c05e1a425bfd9c00acf1ed69e43137451f868d012807ccf34e6dfdd8265598e2116e7ac             7710 Packages
+ 919ee877e636239fc8fa9e95b608b3b8d990b42a32b0d195875d6d0e4cfecbebb2e04b9efc0296c6c8113c603861517538e64e260c1d9c512d1d085316f44103             3025 Packages.gz
+ 1cfd98e078c17b5bacc28c73d90c05086714a17ab339ae6063cbee10e09daa52cc46ffb2bca9af7ad6fe8fe32f760b5a6d0dd91409881a39a2130d8015b334e6             1337 Release
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQRjFHhhaFUT++VulHYDwWS3PVe8RQUCayz6VwAKCRADwWS3PVe8
-RcvbAPwPaGETHSLt9X8E4DmGLtcMIbF4UK5chXwpnLUnjFBh5QEA/4fO9FzS962P
-yRk2yk5pdS7N7R/hbKMAQAaDk96oPAg=
-=ERQB
+iHUEARYKAB0WIQRjFHhhaFUT++VulHYDwWS3PVe8RQUCay0RCgAKCRADwWS3PVe8
+RSIlAQCfBZxlt+d5RHUrmv4iFZvxjgODcfSryDpwErU7vul2oQEAsnXA5ZUt5TW5
+rbTE88SJPFJrdGmbEQ32vftZEUOIiQQ=
+=QK7A
 -----END PGP SIGNATURE-----
